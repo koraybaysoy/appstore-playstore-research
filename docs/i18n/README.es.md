@@ -46,6 +46,16 @@ Además genera hojas de contacto numeradas (`screenshots_sheet.png`) y storyboar
 - **Validador Anti-AI-Slop con Bloqueo de Keywords (`lint-copy`):**
   - Revisa textos de tienda en inglés y turco contra rayas largas, clichés de IA y muletillas mientras asegura que el 100% de tus palabras clave ASO bloqueadas permanezcan intactas.
 
+## Instalar como Plugin o Agent Skills
+
+```bash
+# skills.sh / npx skills (Claude Code, Codex, Cursor, Antigravity, Copilot)
+npx skills add https://github.com/koraybaysoy/appstore-playstore-research
+
+# Instalación directa como Plugin en Claude Code
+/plugin install store-research --marketplace koraybaysoy/appstore-playstore-research
+```
+
 ## Agentes de IA Compatibles
 
 | Herramienta | Configuración / Skills | Estado |

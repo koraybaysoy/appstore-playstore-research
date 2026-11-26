@@ -46,6 +46,16 @@
 - **AI 臭チェックとキーワード固定検証 (`lint-copy`)：**
   - 英語・トルコ語のストア文面から em ダッシュや AI 定型表現を検出し、指定した ASO キーワードの 100% 保持を検証。
 
+## Plugin / Agent Skills としてワンコマンド導入
+
+```bash
+# skills.sh / npx skills (Claude Code, Codex, Cursor, Antigravity, Copilot)
+npx skills add https://github.com/koraybaysoy/appstore-playstore-research
+
+# Claude Code Plugin ワンステップ導入
+/plugin install store-research --marketplace koraybaysoy/appstore-playstore-research
+```
+
 ## 対応 AI コーディングエージェント
 
 | ツール | 設定・スキルパス | 対応 |

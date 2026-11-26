@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "koraybaysoy-store-research",
+  "version": "1.0.0",
+  "description": "App Store & Google Play competitor research, asset/video harvesting, ASO auditing, and anti-AI-slop EN/TR store copy plugins.",
+  "owner": {
+    "name": "koraybaysoy",
+    "email": "57588479+koraybaysoy@users.noreply.github.com"
+  },
+  "plugins": [
+    {
+      "name": "store-research",
+      "description": "Local App Store & Google Play competitor research, visual/video asset downloader, ASO audit generator, and anti-AI-slop EN/TR copy linter.",
+      "version": "1.0.0",
+      "author": {
+        "name": "koraybaysoy",
+        "email": "57588479+koraybaysoy@users.noreply.github.com"
+      },
+      "source": "./",
+      "category": "productivity",
+      "keywords": [
+        "aso",
+        "app-store",
+        "google-play",
+        "market-research",
+        "mcp",
+        "copywriting"
+      ]
+    }
+  ]
+}

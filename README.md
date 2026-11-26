@@ -49,6 +49,38 @@ This toolkit runs locally on your machine with zero API fees. Point it at a genr
 - **Anti-AI-Slop Copy Linter with Keyword-Lock (`lint-copy`):**
   - Validates English and Turkish store copy against em-dashes, AI buzzwords, repetitive sentence structures, and pronoun mixing while enforcing 100% preservation of your locked ASO keywords.
 
+## Install as Plugin or Agent Skills
+
+### 1. Universal Agent Skills (`skills.sh` / `npx skills`)
+Works with **Claude Code, Codex, Cursor, Antigravity, GitHub Copilot, Windsurf**, and other Agent Skills clients:
+
+```bash
+# Install both skills (store-research + natural-store-copy)
+npx skills add https://github.com/koraybaysoy/appstore-playstore-research
+
+# Or install a single skill
+npx skills add https://github.com/koraybaysoy/appstore-playstore-research --skill store-research
+npx skills add https://github.com/koraybaysoy/appstore-playstore-research --skill natural-store-copy
+```
+
+### 2. Claude Code Plugin (One-Step Marketplace Install)
+```text
+/plugin install store-research --marketplace koraybaysoy/appstore-playstore-research
+```
+
+### 3. Claude Code Global MCP (Use From Any Project Folder)
+After running `setup.ps1` or `setup.sh` once, register the local MCP server globally so Claude Code can call it from any app or game repository:
+
+```bash
+claude mcp add --scope user store-research \
+  -e PYTHONPATH="/absolute/path/to/appstore-playstore-research/src" \
+  -- "/absolute/path/to/appstore-playstore-research/.venv/bin/python" -m store_research.mcp_server
+```
+
+### 4. Cursor & Antigravity Plugins
+- **Cursor:** Includes `.cursor-plugin/plugin.json`, `.cursor-plugin/marketplace.json`, `.cursor/rules/store-research.mdc`, and `.mcp.json`.
+- **Antigravity:** Includes root `plugin.json`, `mcp_config.json`, `.agents/skills/`, and `.agents/rules/`.
+
 ## Supported AI Coding Agents
 
 This repository ships with native config files and project skills for all major coding agents:

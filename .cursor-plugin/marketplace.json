@@ -1,0 +1,17 @@
+{
+  "name": "koraybaysoy-store-research",
+  "owner": {
+    "name": "koraybaysoy",
+    "email": "57588479+koraybaysoy@users.noreply.github.com"
+  },
+  "metadata": {
+    "description": "App Store & Google Play competitor research, asset/video harvesting, ASO auditing, and anti-AI-slop EN/TR store copy plugin."
+  },
+  "plugins": [
+    {
+      "name": "store-research",
+      "source": "./",
+      "description": "Local App Store & Google Play competitor research, visual/video asset downloader, ASO audit generator, and anti-AI-slop EN/TR copy linter."
+    }
+  ]
+}

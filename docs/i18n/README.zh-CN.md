@@ -47,6 +47,16 @@
 - **去 AI 味与关键词锁定检查 (`lint-copy`)：**
   - 检测英文/土耳其语商店文案中的长破折号、AI 套话与重复句式，同时强制校验所有锁定的 ASO 关键词 100% 保留。
 
+## 以 Plugin 或 Agent Skills 一键安装
+
+```bash
+# skills.sh / npx skills（支持 Claude Code、Codex、Cursor、Antigravity、Copilot）
+npx skills add https://github.com/koraybaysoy/appstore-playstore-research
+
+# Claude Code Plugin 市场一键安装
+/plugin install store-research --marketplace koraybaysoy/appstore-playstore-research
+```
+
 ## 兼容的 AI 编程工具
 
 | 工具 | 配置 / 技能路径 | 状态 |

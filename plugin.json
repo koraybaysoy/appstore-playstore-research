@@ -1,0 +1,15 @@
+{
+  "name": "store-research",
+  "displayName": "Store Research & ASO Toolkit",
+  "version": "1.0.0",
+  "description": "Local Apple App Store & Google Play competitor research, visual/video asset downloader, ASO audit generator, and anti-AI-slop EN/TR copy linter.",
+  "author": "koraybaysoy",
+  "license": "MIT",
+  "logo": "assets/icon.png",
+  "repository": "https://github.com/koraybaysoy/appstore-playstore-research",
+  "suggestedPrompts": [
+    "Research top 5 competitors on Google Play and Apple App Store for my game genre, download icons, screenshots, and videos, and build a full ASO report.",
+    "Audit competitor screenshots and video storyboards visually, then draft an optimization and asset brief for my app.",
+    "Draft natural EN and TR store descriptions and screenshot captions with zero AI slop and 100% locked ASO keywords verified by lint-copy."
+  ]
+}

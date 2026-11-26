@@ -46,6 +46,16 @@
 - **AI 상투어 검사 및 키워드 잠금 검증 (`lint-copy`):**
   - 영어 및 터키어 스토어 문구에서 em 대시, AI 상투 표현, 단조로운 문장 리듬을 검출하고 잠금 지정한 ASO 키워드의 100% 보존 여부를 검증합니다.
 
+## Plugin 또는 Agent Skills로 한 번에 설치
+
+```bash
+# skills.sh / npx skills (Claude Code, Codex, Cursor, Antigravity, Copilot)
+npx skills add https://github.com/koraybaysoy/appstore-playstore-research
+
+# Claude Code Plugin 원스텝 설치
+/plugin install store-research --marketplace koraybaysoy/appstore-playstore-research
+```
+
 ## 지원 AI 코딩 에이전트
 
 | 도구 | 설정 / 스킬 경로 | 지원 상태 |

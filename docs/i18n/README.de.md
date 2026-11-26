@@ -46,6 +46,16 @@ Zusätzlich erzeugt es nummerierte Kontaktbögen (`screenshots_sheet.png`) und V
 - **Anti-AI-Slop-Linter mit Keyword-Lock (`lint-copy`):**
   - Prüft englische und türkische Store-Texte auf Gedankenstriche, KI-Klischees und monotone Satzmuster und stellt sicher, dass alle gesperrten ASO-Keywords zu 100 % erhalten bleiben.
 
+## Als Plugin oder Agent Skills installieren
+
+```bash
+# skills.sh / npx skills (Claude Code, Codex, Cursor, Antigravity, Copilot)
+npx skills add https://github.com/koraybaysoy/appstore-playstore-research
+
+# Ein-Schritt-Installation als Claude Code Plugin
+/plugin install store-research --marketplace koraybaysoy/appstore-playstore-research
+```
+
 ## Unterstützte KI-Agenten
 
 | Tool | Konfiguration / Skills | Status |

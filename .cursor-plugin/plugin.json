@@ -1,0 +1,25 @@
+{
+  "$schema": "https://cursor.com/schemas/cursor-plugin/plugin.json",
+  "name": "store-research",
+  "displayName": "Store Research & ASO Toolkit",
+  "description": "Local Apple App Store & Google Play competitor research, visual/video asset downloader, ASO audit generator, and anti-AI-slop EN/TR store copy linter.",
+  "version": "1.0.0",
+  "publisher": "koraybaysoy",
+  "author": {
+    "name": "koraybaysoy",
+    "email": "57588479+koraybaysoy@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/koraybaysoy/appstore-playstore-research",
+  "repository": "https://github.com/koraybaysoy/appstore-playstore-research",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "category": "Productivity",
+  "keywords": [
+    "aso",
+    "app-store",
+    "google-play",
+    "market-research",
+    "mcp",
+    "copywriting"
+  ]
+}

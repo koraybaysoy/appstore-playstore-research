@@ -46,6 +46,16 @@ Ela também gera folhas de contato numeradas (`screenshots_sheet.png`) e storybo
 - **Linter Anti-AI-Slop com Bloqueio de Keywords (`lint-copy`):**
   - Checa textos de loja em inglês e turco contra travessões, clichês de IA e estruturas repetitivas, garantindo 100% de preservação das palavras-chave ASO bloqueadas.
 
+## Instalar como Plugin ou Agent Skills
+
+```bash
+# skills.sh / npx skills (Claude Code, Codex, Cursor, Antigravity, Copilot)
+npx skills add https://github.com/koraybaysoy/appstore-playstore-research
+
+# Instalação em um passo no Claude Code
+/plugin install store-research --marketplace koraybaysoy/appstore-playstore-research
+```
+
 ## Agentes de IA Compatíveis
 
 | Ferramenta | Configuração / Skills | Status |

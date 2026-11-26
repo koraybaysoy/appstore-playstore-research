@@ -49,6 +49,36 @@ Bu araç sıfır API maliyetiyle tamamen kendi bilgisayarında çalışır. Bir 
 - **Anti-AI-Slop ve Anahtar Kelime Kilidi (`lint-copy`):**
   - İngilizce ve Türkçe mağaza metinlerini uzun tire, yapay zeka klişeleri, monoton cümle ritmi ve hitap tutarsızlığına karşı denetler. Kilitli ASO anahtar kelimelerinin %100 korunmasını zorunlu tutar.
 
+## Plugin veya Agent Skill Olarak Tek Komutta Kurulum
+
+### 1. Evrensel Agent Skills (`skills.sh` / `npx skills`)
+**Claude Code, Codex, Cursor, Antigravity, GitHub Copilot, Windsurf** ve diğer Agent Skills istemcilerinde çalışır:
+
+```bash
+# Her iki skill'i birlikte kur (store-research + natural-store-copy)
+npx skills add https://github.com/koraybaysoy/appstore-playstore-research
+
+# Veya tek bir skill kur
+npx skills add https://github.com/koraybaysoy/appstore-playstore-research --skill store-research
+npx skills add https://github.com/koraybaysoy/appstore-playstore-research --skill natural-store-copy
+```
+
+### 2. Claude Code Plugin (Tek Adımda Marketplace Kurulumu)
+```text
+/plugin install store-research --marketplace koraybaysoy/appstore-playstore-research
+```
+
+### 3. Claude Code Global MCP (Her Projeden Doğrudan Kullanım)
+`setup.ps1` veya `setup.sh` kurulumunu 1 kez yaptıktan sonra lokal MCP sunucusunu global kaydedebilirsin:
+
+```powershell
+claude mcp add --scope user store-research -e PYTHONPATH="C:\yol\appstore-playstore-research\src" -- "C:\yol\appstore-playstore-research\.venv\Scripts\python.exe" -m store_research.mcp_server
+```
+
+### 4. Cursor ve Antigravity Plugin Desteği
+- **Cursor:** `.cursor-plugin/plugin.json`, `.cursor-plugin/marketplace.json`, `.cursor/rules/store-research.mdc` ve `.mcp.json` hazırdır.
+- **Antigravity:** Kök `plugin.json`, `mcp_config.json`, `.agents/skills/` ve `.agents/rules/` dahildir.
+
 ## Desteklenen AI Kodlama Araçları
 
 | Araç | Yapılandırma / Skill Yolu | Durum |
