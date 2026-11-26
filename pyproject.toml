@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "store-research"
+version = "1.0.0"
+description = "App Store & Google Play Store competitor research, visual/video asset downloader, ASO audit generator, and anti-AI-slop EN/TR copy linter."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "koraybaysoy" }]
+requires-python = ">=3.11"
+keywords = ["aso", "app-store", "google-play", "mcp", "ai-agent", "skills", "mobile-games", "market-research"]
+dependencies = [
+    "google-play-scraper>=1.2.7",
+    "requests>=2.32.3",
+    "beautifulsoup4>=4.12.3",
+    "yt-dlp>=2025.1.15",
+    "Pillow>=11.0.0",
+    "mcp>=1.2.0",
+]
+
+[project.scripts]
+store-research = "store_research.cli:main"
+store-research-mcp = "store_research.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
