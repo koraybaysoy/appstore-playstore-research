@@ -49,8 +49,11 @@ Bu skill, App Store ve Google Play için yazılan tüm metinlerin (**Başlık, A
 
 1. **Kilitle (`LOCK`):** Hedef dil (`en` / `tr`), mağaza alanı (`apple_title`, `gp_short_desc`, `gp_description`, `caption` vb.), karakter/byte limiti ve zorunlu `LOCKED_KEYWORDS` listesini belirle.
 2. **Doğal Yaz (`DRAFT`):** İlgili dilin referans dosyasına (`en-anti-slop.md` veya `tr-anti-slop.md`) göre sıfırdan insan eliyle yazılmış gibi kurgula.
-3. **Otomatik Denetle (`LINT`):** Yazdığın metni mutlaka yerel denetleyiciden geçir:
+3. **Otomatik Denetle (`LINT`):** Yazdığın metni mutlaka yerel denetleyiciden geçir (`store-research` global kurulu değilse `pip install "git+https://github.com/koraybaysoy/appstore-playstore-research.git"` ile kurulabilir):
    ```powershell
+   # Repo içinde:
    .\.venv\Scripts\python.exe -m store_research.cli lint-copy --lang tr --field gp_description --keywords "kelime1,kelime2,kelime3" --file "<taslak.txt>"
+   # Global kurulumda (başka projelerden):
+   store-research lint-copy --lang tr --field gp_description --keywords "kelime1,kelime2,kelime3" --file "<taslak.txt>"
    ```
 4. **Düzelt & Onayla (`VERIFY`):** `lint-copy` çıktısında herhangi bir em-dash, AI klişesi, eksik kilitli anahtar kelime, hitap tutarsızlığı veya limit aşımı varsa metni düzeltip tekrar denetle; yalnızca **PASS** aldığında teslim et.
