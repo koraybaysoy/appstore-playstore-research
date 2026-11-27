@@ -1,14 +1,16 @@
-"""Deterministic ASO/SEO analyzer, keyword/n-gram extractor, and cross-competitor benchmark engine."""
+"""Deterministic ASO/SEO analyzer, keyword/hue intelligence, evidence ledger, and head-to-head benchmark engine."""
 
 from __future__ import annotations
 
+import colorsys
 import re
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Any
 
 from .config import APPLE_SPECS, ASO_WEIGHTS, GOOGLE_PLAY_SPECS, STOP_WORDS
-from .models import AppRecord, ASOMetrics
+from .copy_linter import lint_copy
+from .models import AppRecord, ASOMetrics, EvidenceItem
 
 _WORD_RE = re.compile(r"[a-zA-ZçğıöşüÇĞİÖŞÜ0-9]+")
 _URL_EMAIL_RE = re.compile(r"(?:https?://\S+|www\.\S+|\S+@\S+\.\S+)", flags=re.IGNORECASE)
@@ -29,6 +31,17 @@ _COMPLAINT_THEMES: dict[str, tuple[str, ...]] = {
     "Zorluk / Denge / Oynanış": ("impossible", "hard", "unfair", "level", "stuck", "zor", "geçilmiyor", "denge"),
     "Hesap / Giriş / Kayıt Kaybı": ("login", "account", "lost progress", "reset", "hesap", "giriş", "kayıt"),
 }
+
+_CHROMATIC_HUE_SPECS: tuple[tuple[str, str, str], ...] = (
+    ("Emerald / Green", "#10B981", "Yüksek canlılık, güven ve net ayrışma"),
+    ("Cyan / Teal", "#06B6D4", "Koyu ve sıcak ikonlar arasında ferah kontrast"),
+    ("Amber / Yellow", "#F59E0B", "Arama sonuçlarında ilk bakış dikkat çekiciliği"),
+    ("Violet / Purple", "#7C3AED", "Premium ve farklılaşan raf görünümü"),
+    ("Crimson / Red", "#EF4444", "Yüksek enerji ve aksiyon vurgusu"),
+    ("Cobalt / Blue", "#2563EB", "Temiz, dengeli ve güvenilir vitrin tonu"),
+    ("Orange", "#F97316", "Sıcak, oyuncu dostu odak rengi"),
+    ("Magenta / Pink", "#EC4899", "Klasik tonlardan keskin görsel ayrışma"),
+)
 
 
 def _tokenize(text: str) -> list[str]:
@@ -84,8 +97,135 @@ def _grade_from_score(score: float) -> str:
     return "F"
 
 
+def classify_hex_hue(hex_color: str) -> str:
+    """Classify a #RRGGBB hex string into a perceptual hue bucket for icon saturation analysis."""
+    cleaned = (hex_color or "").strip().lstrip("#")
+    if len(cleaned) != 6:
+        return "Dark/Neutral"
+    try:
+        r = int(cleaned[0:2], 16) / 255.0
+        g = int(cleaned[2:4], 16) / 255.0
+        b = int(cleaned[4:6], 16) / 255.0
+    except ValueError:
+        return "Dark/Neutral"
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    if s < 0.18:
+        return "Light/Neutral" if v >= 0.55 else "Dark/Neutral"
+    deg = h * 360.0
+    if deg < 18 or deg >= 342:
+        return "Crimson / Red"
+    if deg < 44:
+        return "Orange"
+    if deg < 68:
+        return "Amber / Yellow"
+    if deg < 162:
+        return "Emerald / Green"
+    if deg < 200:
+        return "Cyan / Teal"
+    if deg < 252:
+        return "Cobalt / Blue"
+    if deg < 296:
+        return "Violet / Purple"
+    return "Magenta / Pink"
+
+
+def build_apple_100byte_keywords(
+    title_terms: list[str],
+    subtitle_terms: list[str],
+    candidate_pool: list[str],
+    max_bytes: int = 100,
+) -> str:
+    """Build a deduplicated Apple 100-byte Keywords string strictly excluding title & subtitle words."""
+    excluded: set[str] = set()
+    for phrase in list(title_terms) + list(subtitle_terms):
+        for tok in _tokenize(phrase):
+            excluded.add(tok.lower())
+
+    packed: list[str] = []
+    seen: set[str] = set()
+    used_bytes = 0
+    for raw_term in candidate_pool:
+        for tok in _tokenize(raw_term):
+            low = tok.lower()
+            if low in excluded or low in seen or low in STOP_WORDS or low.isdigit():
+                continue
+            piece = ("," if packed else "") + low
+            piece_bytes = len(piece.encode("utf-8"))
+            if used_bytes + piece_bytes <= max_bytes:
+                packed.append(low)
+                seen.add(low)
+                used_bytes += piece_bytes
+    return ",".join(packed)
+
+
+def build_evidence_ledger(record: AppRecord) -> list[EvidenceItem]:
+    """Generate stable Evidence IDs linking every ASO observation to local assets or store sources."""
+    ledger: list[EvidenceItem] = [
+        EvidenceItem(
+            evidence_id="EV-META-01",
+            category="store_meta",
+            label=f"{record.title} ({record.store})",
+            source_path_or_url=record.store_url or "metadata.json",
+            detail=f"Rating {record.rating} ({record.ratings_count} votes), updated {record.last_updated or '-'}",
+        )
+    ]
+    icon = record.assets.icon
+    if icon and icon.downloaded and icon.local_path:
+        ledger.append(EvidenceItem(
+            evidence_id="EV-ICON-01",
+            category="icon",
+            label="App Icon",
+            source_path_or_url=icon.local_path,
+            detail=f"{icon.width}x{icon.height} {icon.image_format}, colors: {', '.join(icon.dominant_colors[:3])}",
+        ))
+    fg = record.assets.feature_graphic
+    if fg and fg.downloaded and fg.local_path:
+        ledger.append(EvidenceItem(
+            evidence_id="EV-FG-01",
+            category="feature_graphic",
+            label="Feature Graphic",
+            source_path_or_url=fg.local_path,
+            detail=f"{fg.width}x{fg.height} {fg.image_format}",
+        ))
+    if record.assets.screenshots_sheet_path:
+        ledger.append(EvidenceItem(
+            evidence_id="EV-SS-SHEET",
+            category="screenshot",
+            label="Screenshots Contact Sheet",
+            source_path_or_url=record.assets.screenshots_sheet_path,
+            detail=f"{len(record.assets.screenshots_phone)} phone screenshots combined",
+        ))
+    for idx, shot in enumerate(record.assets.screenshots_phone, start=1):
+        if shot.downloaded and shot.local_path:
+            ledger.append(EvidenceItem(
+                evidence_id=f"EV-SS-{idx:02d}",
+                category="screenshot",
+                label=f"Phone Screenshot #{idx}",
+                source_path_or_url=shot.local_path,
+                detail=f"{shot.width}x{shot.height} ({shot.aspect_ratio or shot.orientation})",
+            ))
+    for idx, vid in enumerate(record.assets.videos, start=1):
+        if vid.downloaded and vid.local_path:
+            ledger.append(EvidenceItem(
+                evidence_id=f"EV-VID-{idx:02d}",
+                category="video",
+                label=f"Preview Video #{idx} ({vid.platform_hint})",
+                source_path_or_url=vid.storyboard_path or vid.local_path,
+                detail=f"{vid.width}x{vid.height}, {vid.duration_sec}s, {len(vid.frame_paths)} keyframes",
+            ))
+    if record.reviews:
+        ledger.append(EvidenceItem(
+            evidence_id="EV-REV-01",
+            category="reviews",
+            label="Anonymized Store Reviews",
+            source_path_or_url="metadata.md",
+            detail=f"{len(record.reviews)} anonymized reviews sampled",
+        ))
+    return ledger
+
+
 def analyze_app(record: AppRecord) -> ASOMetrics:
-    """Compute deterministic ASO/SEO metrics and 0-100 baseline scorecard for one listing."""
+    """Compute deterministic ASO/SEO metrics, copy naturalness, evidence ledger, and 0-100 scorecard."""
     is_apple = record.store == "apple_app_store"
     tier = _classify_brand_tier(record)
 
@@ -132,6 +272,12 @@ def analyze_app(record: AppRecord) -> ASOMetrics:
     has_cta = bool(_CTA_PATTERNS.search(record.description))
     has_social = bool(_SOCIAL_PROOF_PATTERNS.search(record.description))
 
+    # Competitor listing copy naturalness check via built-in linter
+    copy_lang = record.lang if record.lang in ("en", "tr") else "auto"
+    copy_res = lint_copy(record.description, lang=copy_lang, field="general") if record.description else None
+    copy_naturalness = copy_res.naturalness_score if copy_res else 100
+    copy_slop_flags = list(dict.fromkeys(iss.code for iss in (copy_res.issues if copy_res else [])))[:4]
+
     days_upd = _days_since(record.last_updated)
 
     # Review analysis
@@ -159,7 +305,7 @@ def analyze_app(record: AppRecord) -> ASOMetrics:
             strengths.append(f"Başlık karakter alanı etkin kullanılmış ({title_chars}/{title_limit})")
         elif title_chars < 14:
             s_title -= 1.5
-            flags.append(f"Başlık kısa ({title_chars}/{title_limit} karakter) — anahtar kelime fırsatı boşta")
+            flags.append(f"Başlık kısa ({title_chars}/{title_limit} karakter), anahtar kelime fırsatı boşta")
         if sub_chars > 0:
             s_title += 2.0 if sub_chars >= sub_limit * 0.65 else 1.0
         else:
@@ -209,7 +355,7 @@ def analyze_app(record: AppRecord) -> ASOMetrics:
             s_desc += 0.5
     s_desc = max(1.0, min(10.0, round(s_desc, 1)))
 
-    # 3. Visual Assets (25%) — technical baseline; multimodal agent enriches qualitative score
+    # 3. Visual Assets (25%)
     phone_count = sum(1 for s in record.assets.screenshots_phone if s.downloaded)
     if phone_count == 0:
         phone_count = len(record.screenshot_phone_urls)
@@ -259,7 +405,7 @@ def analyze_app(record: AppRecord) -> ASOMetrics:
         s_rat = 6.5
     elif record.rating > 0:
         s_rat = 4.0
-        flags.append(f"Mağaza puanı 4.0 altında ({record.rating:.2f} ★) — dönüşümü düşürür")
+        flags.append(f"Mağaza puanı 4.0 altında ({record.rating:.2f} ★), dönüşümü düşürür")
     else:
         s_rat = 3.0
     if record.ratings_count >= 10_000:
@@ -338,6 +484,8 @@ def analyze_app(record: AppRecord) -> ASOMetrics:
         days_since_update=days_upd,
         developer_reply_rate=reply_rate,
         negative_review_themes=neg_themes,
+        copy_naturalness_score=copy_naturalness,
+        copy_slop_flags=copy_slop_flags,
         dimension_scores=dims,
         total_score=total_score,
         grade=_grade_from_score(total_score),
@@ -345,11 +493,67 @@ def analyze_app(record: AppRecord) -> ASOMetrics:
         strengths=strengths,
     )
     record.aso = metrics
+    record.evidence_ledger = build_evidence_ledger(record)
     return metrics
 
 
+def _build_own_app_benchmark(
+    own_app: AppRecord,
+    peers: list[AppRecord],
+    must_have_keywords: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Compute head-to-head gap metrics comparing own_app against market average and category leader."""
+    pool = peers or [own_app]
+    avg_score = round(sum(a.aso.total_score for a in pool) / len(pool), 1)
+    top_peer = max(pool, key=lambda a: a.aso.total_score)
+    rated_peers = [a for a in pool if a.rating > 0]
+    avg_rating = round(sum(a.rating for a in rated_peers) / len(rated_peers), 2) if rated_peers else 0.0
+    avg_shots = round(
+        sum(max(len(a.screenshot_phone_urls), len(a.assets.screenshots_phone)) for a in pool) / len(pool), 1
+    )
+    own_shots = max(len(own_app.screenshot_phone_urls), len(own_app.assets.screenshots_phone))
+
+    dim_gaps: dict[str, dict[str, float]] = {}
+    for k in ASO_WEIGHTS:
+        own_val = float(own_app.aso.dimension_scores.get(k, 0.0))
+        peer_avg = round(sum(float(a.aso.dimension_scores.get(k, 0.0)) for a in pool) / len(pool), 1)
+        leader_val = float(top_peer.aso.dimension_scores.get(k, 0.0))
+        dim_gaps[k] = {
+            "own": own_val,
+            "market_avg": peer_avg,
+            "leader": leader_val,
+            "delta_vs_avg": round(own_val - peer_avg, 1),
+        }
+
+    own_tokens = set(_tokenize(f"{own_app.title} {own_app.subtitle_or_short_desc} {own_app.description}"))
+    missing_must_have = [
+        item["term"] for item in must_have_keywords if item["term"] not in own_tokens
+    ][:10]
+
+    return {
+        "own_title": own_app.title,
+        "own_store": own_app.store,
+        "own_app_id": own_app.app_id,
+        "own_score": own_app.aso.total_score,
+        "own_grade": own_app.aso.grade,
+        "market_avg_score": avg_score,
+        "delta_vs_avg": round(own_app.aso.total_score - avg_score, 1),
+        "leader_title": top_peer.title,
+        "leader_score": top_peer.aso.total_score,
+        "delta_vs_leader": round(own_app.aso.total_score - top_peer.aso.total_score, 1),
+        "own_rating": own_app.rating,
+        "market_avg_rating": avg_rating,
+        "own_screenshots": own_shots,
+        "market_avg_screenshots": avg_shots,
+        "own_has_video": bool(own_app.video_urls or any(v.downloaded for v in own_app.assets.videos)),
+        "own_copy_naturalness": own_app.aso.copy_naturalness_score,
+        "dimension_gaps": dim_gaps,
+        "missing_must_have_keywords": missing_must_have,
+    }
+
+
 def build_cross_analysis(apps: list[AppRecord]) -> dict[str, Any]:
-    """Compute cross-competitor market benchmarks, keyword pools, and creative trends."""
+    """Compute cross-competitor market benchmarks, keyword opportunity tiers, hue gaps, and own-app delta."""
     if not apps:
         return {}
 
@@ -358,6 +562,7 @@ def build_cross_analysis(apps: list[AppRecord]) -> dict[str, Any]:
     ios_apps = [a for a in apps if a.store == "apple_app_store"]
 
     avg_score = round(sum(a.aso.total_score for a in apps) / total, 1)
+    avg_copy_naturalness = round(sum(a.aso.copy_naturalness_score for a in apps) / total, 1)
     rated_apps = [a for a in apps if a.rating > 0]
     avg_rating = round(sum(a.rating for a in rated_apps) / len(rated_apps), 2) if rated_apps else 0.0
 
@@ -370,21 +575,45 @@ def build_cross_analysis(apps: list[AppRecord]) -> dict[str, Any]:
     ]
     avg_shots = round(sum(shot_counts) / total, 1)
 
-    orientations = Counter()
-    icon_colors = Counter()
-    screenshot_colors = Counter()
+    orientations: Counter[str] = Counter()
+    icon_colors: Counter[str] = Counter()
+    screenshot_colors: Counter[str] = Counter()
+    hue_counter: Counter[str] = Counter()
     for a in apps:
         if a.assets.icon and a.assets.icon.dominant_colors:
-            for c in a.assets.icon.dominant_colors[:2]:
+            for idx, c in enumerate(a.assets.icon.dominant_colors[:2]):
                 icon_colors[c] += 1
+                hue_counter[classify_hex_hue(c)] += 2 if idx == 0 else 1
         for s in a.assets.screenshots_phone:
             if s.orientation:
                 orientations[s.orientation] += 1
             for c in s.dominant_colors[:2]:
                 screenshot_colors[c] += 1
 
-    # Aggregate title/subtitle keywords and description keywords across competitors
+    # Blue-Ocean Icon Hue Differentiation Map
+    total_hue_weight = max(1, sum(hue_counter.values()))
+    icon_hue_distribution = [
+        {"hue": hue, "count": cnt, "pct": round((cnt / total_hue_weight) * 100, 1)}
+        for hue, cnt in hue_counter.most_common()
+    ]
+    hue_pct_map = {item["hue"]: item["pct"] for item in icon_hue_distribution}
+    recommended_hues = sorted(
+        (
+            {
+                "hue": hue_name,
+                "example_hex": ex_hex,
+                "market_pct": hue_pct_map.get(hue_name, 0.0),
+                "rationale": rationale,
+            }
+            for hue_name, ex_hex, rationale in _CHROMATIC_HUE_SPECS
+        ),
+        key=lambda x: x["market_pct"],
+    )[:3]
+
+    # Aggregate keywords overall and split by store
     title_kw_counter: Counter[str] = Counter()
+    ios_title_kw: Counter[str] = Counter()
+    gp_title_kw: Counter[str] = Counter()
     desc_uni_counter: Counter[str] = Counter()
     desc_bi_counter: Counter[str] = Counter()
     complaint_counter: Counter[str] = Counter()
@@ -393,6 +622,10 @@ def build_cross_analysis(apps: list[AppRecord]) -> dict[str, Any]:
         seen_title = set(t for t in _tokenize(f"{a.title} {a.subtitle_or_short_desc}") if t not in STOP_WORDS)
         for tok in seen_title:
             title_kw_counter[tok] += 1
+            if a.store == "apple_app_store":
+                ios_title_kw[tok] += 1
+            else:
+                gp_title_kw[tok] += 1
         for item in a.aso.top_unigrams[:10]:
             desc_uni_counter[item["term"]] += 1
         for item in a.aso.top_bigrams[:8]:
@@ -400,7 +633,27 @@ def build_cross_analysis(apps: list[AppRecord]) -> dict[str, Any]:
         for theme in a.aso.negative_review_themes:
             complaint_counter[theme] += 1
 
-    # Average character utilization
+    # Classify Keyword Opportunity Tiers
+    must_have_threshold = max(2, int(round(total * 0.4))) if total >= 3 else 1
+    must_have_keywords: list[dict[str, Any]] = []
+    opportunity_keywords: list[dict[str, Any]] = []
+    for term, cnt in title_kw_counter.most_common(30):
+        sat_pct = round((cnt / total) * 100, 1)
+        entry = {"term": term, "app_count": cnt, "saturation_pct": sat_pct}
+        if cnt >= must_have_threshold:
+            must_have_keywords.append(entry)
+        else:
+            opportunity_keywords.append(entry)
+    # Also surface high-frequency description terms rarely placed in titles as wedge opportunities
+    title_set = {k["term"] for k in must_have_keywords} | {k["term"] for k in opportunity_keywords}
+    for term, cnt in desc_uni_counter.most_common(20):
+        if term not in title_set and cnt >= 1:
+            opportunity_keywords.append({
+                "term": term,
+                "app_count": cnt,
+                "saturation_pct": round((cnt / total) * 100, 1),
+            })
+
     avg_title_chars = round(sum(a.aso.title_chars for a in apps) / total, 1)
     gp_avg_short = (
         round(sum(a.aso.subtitle_chars for a in gp_apps) / len(gp_apps), 1)
@@ -411,15 +664,21 @@ def build_cross_analysis(apps: list[AppRecord]) -> dict[str, Any]:
         if ios_apps else 0.0
     )
 
-    # Update freshness
     update_days = [a.aso.days_since_update for a in apps if a.aso.days_since_update is not None]
     avg_days_since_update = round(sum(update_days) / len(update_days), 1) if update_days else None
+
+    own_apps = [a for a in apps if a.is_own_app]
+    own_benchmark = (
+        _build_own_app_benchmark(own_apps[0], [a for a in apps if not a.is_own_app], must_have_keywords)
+        if own_apps else None
+    )
 
     return {
         "total_apps": total,
         "google_play_count": len(gp_apps),
         "apple_app_store_count": len(ios_apps),
         "avg_aso_score": avg_score,
+        "avg_copy_naturalness_score": avg_copy_naturalness,
         "avg_rating": avg_rating,
         "avg_screenshot_count": avg_shots,
         "video_adoption_count": video_count,
@@ -428,13 +687,22 @@ def build_cross_analysis(apps: list[AppRecord]) -> dict[str, Any]:
         "screenshot_orientations": dict(orientations),
         "top_icon_colors": [{"hex": h, "count": c} for h, c in icon_colors.most_common(8)],
         "top_screenshot_colors": [{"hex": h, "count": c} for h, c in screenshot_colors.most_common(8)],
+        "icon_hue_distribution": icon_hue_distribution,
+        "recommended_differentiation_hues": recommended_hues,
         "avg_title_chars": avg_title_chars,
         "gp_avg_short_desc_chars": gp_avg_short,
         "ios_avg_subtitle_chars": ios_avg_sub,
         "avg_days_since_update": avg_days_since_update,
         "top_title_keywords": [{"term": t, "app_count": c} for t, c in title_kw_counter.most_common(20)],
+        "ios_title_keywords": [{"term": t, "app_count": c} for t, c in ios_title_kw.most_common(12)],
+        "gp_title_keywords": [{"term": t, "app_count": c} for t, c in gp_title_kw.most_common(12)],
         "top_description_keywords": [{"term": t, "app_count": c} for t, c in desc_uni_counter.most_common(20)],
         "top_description_bigrams": [{"term": t, "app_count": c} for t, c in desc_bi_counter.most_common(15)],
+        "keyword_tiers": {
+            "must_have": must_have_keywords[:12],
+            "opportunity": opportunity_keywords[:14],
+            "long_tail": [{"term": t, "app_count": c} for t, c in desc_bi_counter.most_common(12)],
+        },
         "top_user_complaints": [{"theme": t, "app_count": c} for t, c in complaint_counter.most_common(10)],
         "monetization_summary": {
             "free_count": sum(1 for a in apps if a.free),
@@ -442,4 +710,5 @@ def build_cross_analysis(apps: list[AppRecord]) -> dict[str, Any]:
             "iap_count": sum(1 for a in apps if a.offers_iap or a.iap_items),
             "ads_count": sum(1 for a in apps if a.ad_supported is True),
         },
+        "own_app_benchmark": own_benchmark,
     }

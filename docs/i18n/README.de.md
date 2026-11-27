@@ -22,6 +22,13 @@
   <img src="https://img.shields.io/badge/Agents-Claude%20%7C%20Codex%20%7C%20Antigravity%20%7C%20Cursor%20%7C%20Copilot-0EA5E9" alt="Multi-Agent Compatible">
 </p>
 
+<br>
+
+<p>
+  <img src="../../assets/dashboard-preview.png" alt="Lokale Store-Research- und ASO-Dashboard-Vorschau mit Wettbewerbsmatrix, Keyword-Tiers, Icon-Farblücken und Nachweis-Index" width="100%">
+</p>
+<p><sub>Eigenständiges lokales ASO-Analytics-Studio (<code>dashboard.html</code>, ohne CDN, strikte CSP, helles und dunkles Theme), automatisch nach jedem Lauf erzeugt.</sub></p>
+
 </div>
 
 ---
@@ -45,6 +52,8 @@ Zusätzlich erzeugt es nummerierte Kontaktbögen (`screenshots_sheet.png`) und V
   - Erstellt `metadata.json`, `metadata.md`, `report.md` pro App sowie `apps_index.csv`, `GENEL_RAPOR.md`, `UYGULAMA_OPTIMIZASYON_PLANI.md` und ein lokales HTML-Dashboard ohne externe CDNs und ohne `innerHTML`.
 - **Anti-AI-Slop-Linter mit Keyword-Lock (`lint-copy`):**
   - Prüft englische und türkische Store-Texte auf Gedankenstriche, KI-Klischees und monotone Satzmuster und stellt sicher, dass alle gesperrten ASO-Keywords zu 100 % erhalten bleiben.
+- **Compliance-Modus, Eigen-App-Vergleich & Medienbereinigung (`--my-app`, `--official-only`, `purge-media`):**
+  - Vergleicht deine eigene App direkt gegen den Marktdurchschnitt (`--my-app`), erstellt deduplizierte 100-Byte-Apple-Keywords und Icon-Farblücken-Empfehlungen, anonymisiert Rezensenten (`reviewer_XX`), prüft `robots.txt`, unterstützt `--official-only` und löscht Drittanbieter-Medien per `purge-media` bei Erhalt aller Berichte.
 
 ## Als Plugin oder Agent Skills installieren
 

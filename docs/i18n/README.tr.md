@@ -22,6 +22,13 @@
   <img src="https://img.shields.io/badge/Agents-Claude%20%7C%20Codex%20%7C%20Antigravity%20%7C%20Cursor%20%7C%20Copilot-0EA5E9" alt="Multi-Agent Compatible">
 </p>
 
+<br>
+
+<p>
+  <img src="../../assets/dashboard-preview.png" alt="Rakip ASO matrisi, anahtar kelime fırsat katmanları, ikon renk boşluğu ve yaratıcı kanıt indeksini gösteren yerel Store Research HTML dashboard önizlemesi" width="100%">
+</p>
+<p><sub>Her araştırma sonunda otomatik üretilen yerel ASO analiz stüdyosu (<code>dashboard.html</code>, üst sekmeli analitik düzen, sıfır CDN, katı CSP, açık ve koyu tema).</sub></p>
+
 </div>
 
 ---
@@ -41,13 +48,16 @@ Bu araç sıfır API maliyetiyle tamamen kendi bilgisayarında çalışır. Bir 
   - İkonları, feature graphic'leri, ekran görüntülerini, YouTube videolarını (`yt-dlp`) ve Apple HLS `.m3u8` önizleme videolarını (`ffmpeg`) indirir.
   - Pillow ile çözünürlük, yönelim (`portrait`/`landscape`), oran ve baskın renk paletini çıkarır.
   - Hızlı karşılaştırma için `screenshots_sheet.png` ve zaman damgalı `*_storyboard.png` üretir.
-- **2026 ASO ve SEO Skorlama:**
-  - Apple (30 kar. başlık, 30 kar. alt başlık, 100 byte keywords) ve Google Play (30 kar. başlık, 80 kar. kısa açıklama, 4.000 kar. NLP açıklama, yasaklı kelime kontrolü) limitlerini denetler.
-  - 6 boyutta 0-100 ASO skoru, marka katmanı (`Dominant`, `Established`, `Challenger`), tekil/ikili anahtar kelime haritası ve kullanıcı şikayet temaları çıkarır.
-- **Raporlar ve Lokal Karşılaştırma Paneli:**
-  - Uygulama başına `metadata.json`, `metadata.md`, `report.md`; kampanya geneli için `apps_index.csv`, `GENEL_RAPOR.md`, `UYGULAMA_OPTIMIZASYON_PLANI.md` ve harici CDN kullanmayan, CSP/XSS korumalı `dashboard.html` oluşturur.
-- **Anti-AI-Slop ve Anahtar Kelime Kilidi (`lint-copy`):**
-  - İngilizce ve Türkçe mağaza metinlerini uzun tire, yapay zeka klişeleri, monoton cümle ritmi ve hitap tutarsızlığına karşı denetler. Kilitli ASO anahtar kelimelerinin %100 korunmasını zorunlu tutar.
+- **2026 Sistematik ASO ve SEO Zekası:**
+  - Apple (30 kar. başlık, 30 kar. alt başlık, başlık/alt başlık tekrarı içermeyen 100 byte keywords) ve Google Play (30 kar. başlık, 80 kar. kısa açıklama, 4.000 kar. NLP açıklama, yasaklı kelime kontrolü) limitlerini denetler.
+  - 6 boyutta 0-100 ASO skoru, marka katmanı (`Dominant`, `Established`, `Challenger`), Zorunlu (Must-Have) ve Fırsat (Opportunity Wedge) anahtar kelime katmanları, iOS/Google Play ayrımı, Blue-Ocean ikon renk boşluğu önerisi, rakip açıklama doğallık skoru (`lint-copy`) ve şikayet temaları çıkarır.
+  - `--my-app <URL|ID>` parametresiyle kendi canlı uygulamanı pazar ortalaması ve kategori lideriyle başa baş kıyaslar.
+- **Raporlar, Kanıt İndeksi ve Lokal Karşılaştırma Paneli:**
+  - Uygulama başına `metadata.json`, `evidence.json` (`EV-*` kodları), `metadata.md`, `report.md`; kampanya geneli için `apps_index.csv`, `GENEL_RAPOR.md`, `UYGULAMA_OPTIMIZASYON_PLANI.md` ve harici CDN kullanmayan, CSP/XSS korumalı üst sekmeli açık/koyu `dashboard.html` oluşturur.
+- **Doğal Dil ve Anahtar Kelime Kilidi (`lint-copy`):**
+  - İngilizce ve Türkçe mağaza metinlerini uzun/orta tire, yapay zeka klişeleri, monoton cümle ritmi ve hitap tutarsızlığına karşı denetler. Kilitli ASO anahtar kelimelerinin %100 korunmasını zorunlu tutar.
+- **Uyumluluk Modu ve Medya Temizliği (`--official-only`, `purge-media`):**
+  - Katı kurumsal uyumluluk gerektiğinde yalnızca resmi Apple iTunes + RSS API'leriyle çalışır, yorum yazarlarını KVKK/GDPR uyumlu anonimleştirir (`reviewer_XX`), `robots.txt` kontrolü yapar ve `purge-media` ile 3. parti medyaları silip kendi raporlarını korur.
 
 ## Plugin veya Agent Skill Olarak Tek Komutta Kurulum
 
@@ -123,16 +133,23 @@ bash ./setup.sh
 # 2. Tam araştırma (metadata, ikon, feature graphic, ekran görüntüleri, videolar, raporlar, dashboard)
 .\.venv\Scripts\python.exe -m store_research.cli research --query "kelime oyunu" --stores both --limit 5 --country tr --lang tr --name "kelime-oyunu-tr"
 
-# 3. Belirli mağaza linklerini veya ID'leri doğrudan incele
-.\.venv\Scripts\python.exe -m store_research.cli research --targets "https://play.google.com/store/apps/details?id=com.supercell.clashroyale" "https://apps.apple.com/us/app/clash-royale/id1053012308" --name "clash-royale-benchmark"
+# 3. Kendi canlı uygulamanı rakiplerle başa baş kıyasla (--my-app)
+.\.venv\Scripts\python.exe -m store_research.cli research --query "kelime oyunu" --my-app "https://apps.apple.com/tr/app/uygulaman/id1234567890" --stores both --limit 5 --country tr --lang tr --name "kelime-kiyaslama-tr"
 
-# 4. Yazdığın EN veya TR mağaza metnini AI klişesi ve kilitli kelimeler açısından denetle
+# 4. Katı uyumluluk modu (yalnızca resmi Apple iTunes + RSS API)
+.\.venv\Scripts\python.exe -m store_research.cli research --query "kelime oyunu" --official-only --limit 5 --country tr --lang tr --name "kelime-official-tr"
+
+# 5. Yazdığın EN veya TR mağaza metnini doğal dil ve kilitli kelimeler açısından denetle
 .\.venv\Scripts\python.exe -m store_research.cli lint-copy --lang tr --field gp_short_desc --keywords "çevrimdışı,bulmaca,blok" --text "Çevrimdışı 150 bölümde blok taşlarını birleştir, zekice bulmaca tahtasını aç"
 
-# 5. Asset indirmeden rapor ve dashboard'u yeniden üret
+# 6. İnceleme sonrası 3. parti rakip medyalarını sil, kendi raporlarını koru
+.\.venv\Scripts\python.exe -m store_research.cli purge-media "research/<kampanya_klasoru>" --dry-run
+.\.venv\Scripts\python.exe -m store_research.cli purge-media "research/<kampanya_klasoru>"
+
+# 7. Asset indirmeden rapor ve dashboard'u yeniden üret
 .\.venv\Scripts\python.exe -m store_research.cli rebuild "research/<kampanya_klasoru>"
 
-# 6. Kayıtlı araştırmaları listele
+# 8. Kayıtlı araştırmaları listele
 .\.venv\Scripts\python.exe -m store_research.cli list
 ```
 
@@ -167,7 +184,7 @@ Claude Code ve Cursor için kök dizinde `.mcp.json` hazırdır. **Claude Deskto
 }
 ```
 
-Sunulan MCP araçları: `search_stores`, `run_market_research`, `list_research_campaigns`, `rebuild_campaign_reports`, `lint_store_copy`.
+Sunulan MCP araçları: `search_stores`, `run_market_research`, `list_research_campaigns`, `rebuild_campaign_reports`, `purge_campaign_media_tool`, `lint_store_copy`.
 
 ## Kullanılan Açık Kaynak Projeler
 
@@ -180,9 +197,11 @@ Bu araç aşağıdaki açık kaynak kütüphaneler ve standartlar üzerine kurul
 - [Model Context Protocol Python SDK](https://github.com/modelcontextprotocol/python-sdk) (lokal MCP sunucusu)
 - [AGENTS.md](https://agents.md/) ve [Agent Skills](https://agentskills.io/) açık standartları
 
-## Güvenlik ve Lisans
+## Güvenlik, Sorumlu Kullanım ve Lisans
 
-- İndirme URL'leri yalnızca HTTPS ve izinli Apple/Google/YouTube alan adlarıyla sınırlandırılır (SSRF koruması).
-- Dosya yolları path traversal kontrolünden geçer, `ffmpeg`/`ffprobe` her zaman `shell=False` ile çağrılır.
-- `dashboard.html` katı CSP başlığı kullanır ve `innerHTML` içermez.
-- Lisans: [MIT](../../LICENSE)
+- **SSRF ve DNS Koruması:** İndirme URL'leri yalnızca HTTPS, izinli Apple/Google/YouTube alan adları, yönlendirme adımı kontrolü ve genel DNS IP doğrulamasıyla sınırlandırılır.
+- **Yol, Süreç ve Panel Güvenliği:** Dosya yolları path traversal kontrolünden geçer, `ffmpeg`/`ffprobe` her zaman `shell=False` ile çalışır ve `dashboard.html` katı CSP (`style-src 'self'`, sıfır CDN, sıfır `innerHTML`) uygular.
+- **KVKK / GDPR Yorum Anonimleştirme:** Her iki mağazadan alınan yorum yazarları diske yazılmadan önce otomatik olarak `reviewer_01`, `reviewer_02` kimliklerine dönüştürülür.
+- **Uyumluluk Modu (`--official-only`) ve `robots.txt`:** Kurumsal veya katı ToS ortamlarında `--official-only` bayrağıyla yalnızca resmi Apple iTunes API ve RSS akışı kullanılabilir; web isteklerinden önce `robots.txt` kontrol edilir.
+- **Telif ve Medya Temizliği (`purge-media`):** İndirilen rakip ikonları, ekran görüntüleri ve videolar yalnızca geçici lokal inceleme içindir; asla kendi ürününde kullanma veya yeniden dağıtma. İnceleme bitince `purge-media` komutuyla 3. parti medyaları silip kendi raporlarını saklayabilirsin.
+- **Lisans:** [MIT](../../LICENSE)

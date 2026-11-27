@@ -22,6 +22,13 @@
   <img src="https://img.shields.io/badge/Agents-Claude%20%7C%20Codex%20%7C%20Antigravity%20%7C%20Cursor%20%7C%20Copilot-0EA5E9" alt="Multi-Agent Compatible">
 </p>
 
+<br>
+
+<p>
+  <img src="../../assets/dashboard-preview.png" alt="Vista previa del panel HTML local de Store Research y ASO con matriz competitiva, niveles de palabras clave, tonos de icono y registro de evidencias" width="100%">
+</p>
+<p><sub>Estudio local de analítica ASO (<code>dashboard.html</code>, sin CDN, CSP estricta, temas claro y oscuro) generado automáticamente tras cada análisis.</sub></p>
+
 </div>
 
 ---
@@ -45,6 +52,8 @@ Además genera hojas de contacto numeradas (`screenshots_sheet.png`) y storyboar
   - Genera `metadata.json`, `metadata.md`, `report.md` por app, más `apps_index.csv`, `GENEL_RAPOR.md`, `UYGULAMA_OPTIMIZASYON_PLANI.md` y un panel HTML local sin CDNs externos ni `innerHTML`.
 - **Validador Anti-AI-Slop con Bloqueo de Keywords (`lint-copy`):**
   - Revisa textos de tienda en inglés y turco contra rayas largas, clichés de IA y muletillas mientras asegura que el 100% de tus palabras clave ASO bloqueadas permanezcan intactas.
+- **Comparativa Propia, Cumplimiento y Limpieza de Medios (`--my-app`, `--official-only`, `purge-media`):**
+  - Compara tu propia app frente al mercado (`--my-app`), genera palabras clave de Apple de 100 bytes sin duplicados y oportunidades de color de icono, anonimiza autores de reseñas (`reviewer_XX`), respeta `robots.txt`, admite `--official-only` y elimina medios de terceros con `purge-media` conservando tus informes.
 
 ## Instalar como Plugin o Agent Skills
 

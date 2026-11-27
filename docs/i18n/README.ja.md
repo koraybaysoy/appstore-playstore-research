@@ -22,6 +22,13 @@
   <img src="https://img.shields.io/badge/Agents-Claude%20%7C%20Codex%20%7C%20Antigravity%20%7C%20Cursor%20%7C%20Copilot-0EA5E9" alt="Multi-Agent Compatible">
 </p>
 
+<br>
+
+<p>
+  <img src="../../assets/dashboard-preview.png" alt="競合ASOマトリクス、キーワード階層、アイコン色相ギャップ、エビデンス台帳を表示するローカルStore Research HTMLダッシュボードのプレビュー" width="100%">
+</p>
+<p><sub>各調査の完了時に自動生成される完全ローカルASO分析スタジオ（<code>dashboard.html</code>、CDN不要、厳格なCSP、ライト/ダークモード対応）。</sub></p>
+
 </div>
 
 ---
@@ -45,6 +52,8 @@
   - アプリ別の `metadata.json`、`metadata.md`、`report.md` に加え、`apps_index.csv`、`GENEL_RAPOR.md`、`UYGULAMA_OPTIMIZASYON_PLANI.md`、外部 CDN 不使用・厳格 CSP の `dashboard.html` を生成。
 - **AI 臭チェックとキーワード固定検証 (`lint-copy`)：**
   - 英語・トルコ語のストア文面から em ダッシュや AI 定型表現を検出し、指定した ASO キーワードの 100% 保持を検証。
+- **自社比較・公式準拠モード・メディア一括削除 (`--my-app`, `--official-only`, `purge-media`)：**
+  - 自社アプリを市場平均・トップ競合と直接比較 (`--my-app`) し、重複除外済みの Apple 100 バイトキーワードとアイコン色相の空白領域を提示。レビュー投稿者を自動匿名化 (`reviewer_XX`) し、`robots.txt` を遵守、公式 API 限定モード (`--official-only`) とレポートを残すメディア削除 (`purge-media`) を備えています。
 
 ## Plugin / Agent Skills としてワンコマンド導入
 

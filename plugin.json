@@ -1,7 +1,7 @@
 {
   "name": "store-research",
   "displayName": "Store Research & ASO Toolkit",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Local Apple App Store & Google Play competitor research, visual/video asset downloader, ASO audit generator, and anti-AI-slop EN/TR copy linter.",
   "author": "koraybaysoy",
   "license": "MIT",

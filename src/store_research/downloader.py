@@ -1,10 +1,11 @@
-"""Safe concurrent downloader for icons, feature graphics, screenshots, videos, and storyboards."""
+"""Safe concurrent downloader for icons, feature graphics, screenshots, hybrid video storyboards, and contact sheets."""
 
 from __future__ import annotations
 
 import json
 import logging
 import math
+import re
 import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -22,9 +23,16 @@ from .config import (
     VIDEO_TIMEOUT_SEC,
 )
 from .models import AppRecord, AssetInventory, ImageAsset, VideoAsset
-from .utils import create_http_session, safe_join, validate_asset_url
+from .utils import (
+    create_http_session,
+    load_ui_font,
+    safe_http_get,
+    safe_join,
+    validate_asset_url,
+)
 
 logger = logging.getLogger(__name__)
+_PTS_TIME_RE = re.compile(r"pts_time:([0-9]+(?:\.[0-9]+)?)")
 
 
 def _aspect_ratio_label(width: int, height: int) -> str:
@@ -32,7 +40,6 @@ def _aspect_ratio_label(width: int, height: int) -> str:
         return ""
     g = math.gcd(width, height)
     rw, rh = width // g, height // g
-    # Normalize common phone/tablet ratios for readability
     ratio = width / height
     known = [
         (9 / 16, "9:16"),
@@ -80,8 +87,7 @@ def _download_single_image(
     """Download, validate magic bytes via Pillow, inspect metadata, and save an image."""
     asset = ImageAsset(kind=kind, source_url=url)
     try:
-        safe_url = validate_asset_url(url)
-        resp = session.get(safe_url, stream=True, timeout=DOWNLOAD_TIMEOUT_SEC)
+        resp = safe_http_get(session, url, timeout=DOWNLOAD_TIMEOUT_SEC, stream=True)
         resp.raise_for_status()
 
         chunks: list[bytes] = []
@@ -95,14 +101,12 @@ def _download_single_image(
             chunks.append(chunk)
         raw_bytes = b"".join(chunks)
 
-        # Verify actual image content via Pillow (magic bytes + structure)
         with Image.open(BytesIO(raw_bytes)) as img:
             img.load()
             fmt = (img.format or "PNG").upper()
             ext = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}.get(fmt, ".png")
             dest_dir.mkdir(parents=True, exist_ok=True)
             dest_path = safe_join(dest_dir, f"{stem}{ext}")
-            # Normalize WebP to PNG when saving icons/screenshots so every viewer renders cleanly
             if fmt == "WEBP":
                 dest_path = safe_join(dest_dir, f"{stem}.png")
                 img.save(dest_path, format="PNG")
@@ -131,7 +135,7 @@ def _build_screenshots_contact_sheet(
     app_dir: Path,
     output_path: Path,
 ) -> str:
-    """Create a labeled grid contact sheet of all screenshots for rapid visual & AI review."""
+    """Create a labeled Zinc contact sheet of all screenshots using crisp TrueType typography."""
     valid_paths = [
         (idx + 1, app_dir / shot.local_path, shot)
         for idx, shot in enumerate(screenshots)
@@ -142,7 +146,6 @@ def _build_screenshots_contact_sheet(
 
     try:
         thumbs: list[tuple[int, Image.Image, str]] = []
-        # Decide tile dimensions based on majority orientation
         landscape_count = sum(1 for _, _, s in valid_paths if s.orientation == "landscape")
         is_landscape = landscape_count > len(valid_paths) / 2
         tile_w, tile_h = (480, 270) if is_landscape else (270, 520)
@@ -159,17 +162,17 @@ def _build_screenshots_contact_sheet(
 
         canvas_w = pad + cols * (tile_w + pad)
         canvas_h = pad + rows * (tile_h + header_h + pad)
-        sheet = Image.new("RGB", (canvas_w, canvas_h), (18, 22, 30))
+        sheet = Image.new("RGB", (canvas_w, canvas_h), (18, 18, 21))
         draw = ImageDraw.Draw(sheet)
+        font = load_ui_font(14)
 
-        for pos, (idx, thumb, label) in enumerate(thumbs):
+        for pos, (_idx, thumb, label) in enumerate(thumbs):
             r = pos // cols
             c = pos % cols
             x0 = pad + c * (tile_w + pad)
             y0 = pad + r * (tile_h + header_h + pad)
-            draw.rectangle([x0, y0, x0 + tile_w, y0 + header_h - 4], fill=(35, 44, 61))
-            draw.text((x0 + 10, y0 + 9), label, fill=(240, 245, 255))
-            # Center image in tile area
+            draw.rectangle([x0, y0, x0 + tile_w, y0 + header_h - 4], fill=(39, 39, 42))
+            draw.text((x0 + 10, y0 + 7), label, fill=(250, 250, 250), font=font)
             ox = x0 + (tile_w - thumb.width) // 2
             oy = y0 + header_h + (tile_h - thumb.height) // 2
             sheet.paste(thumb, (ox, oy))
@@ -226,6 +229,66 @@ def _probe_video(video_path: Path) -> dict[str, Any]:
         return {}
 
 
+def _detect_scene_timestamps(ffmpeg_bin: str, video_path: Path, threshold: float = 0.28) -> list[float]:
+    """Run ffmpeg scene-change detection to locate abrupt UI/gameplay cuts."""
+    try:
+        proc = subprocess.run(
+            [
+                ffmpeg_bin,
+                "-i", str(video_path),
+                "-vf", f"select='gt(scene,{threshold})',showinfo",
+                "-f", "null",
+                "-",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=35,
+            check=False,
+        )
+        found = [round(float(m), 2) for m in _PTS_TIME_RE.findall(proc.stderr or "")]
+        return sorted(set(t for t in found if t >= 0.0))
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def select_hybrid_timestamps(
+    duration_sec: float,
+    scene_timestamps: list[float],
+    max_frames: int = 9,
+    min_gap: float = 1.1,
+) -> list[tuple[float, str]]:
+    """Combine scene-change cuts (SCN) with uniform interval anchors (TIM) up to max_frames."""
+    dur = duration_sec if duration_sec and duration_sec > 1.0 else 20.0
+    chosen: list[tuple[float, str]] = []
+
+    def _try_add(ts: float, tag: str) -> None:
+        clamped = round(max(0.1, min(dur - 0.15, ts)), 2)
+        if all(abs(clamped - existing_t) >= min_gap for existing_t, _ in chosen):
+            chosen.append((clamped, tag))
+
+    # Always anchor the hook opening (first second) and end-card
+    _try_add(0.4, "TIM")
+    if dur > 4.0:
+        _try_add(dur - 0.5, "TIM")
+
+    # Prioritize visual scene cuts
+    for s_ts in scene_timestamps:
+        if len(chosen) >= max_frames:
+            break
+        _try_add(s_ts, "SCN")
+
+    # Fill remaining slots uniformly across timeline
+    if len(chosen) < max_frames:
+        step = max(0.8, dur / max_frames)
+        for i in range(max_frames):
+            if len(chosen) >= max_frames:
+                break
+            _try_add(i * step + 0.3, "TIM")
+
+    chosen.sort(key=lambda item: item[0])
+    return chosen[:max_frames]
+
+
 def _extract_video_storyboard(
     video_path: Path,
     frames_dir: Path,
@@ -234,24 +297,18 @@ def _extract_video_storyboard(
     app_dir: Path,
     max_frames: int = 9,
 ) -> tuple[list[str], str]:
-    """Extract evenly spaced keyframes via ffmpeg and compose a timestamped storyboard grid."""
+    """Extract hybrid scene-change + interval keyframes via ffmpeg and compose a timestamped storyboard."""
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin or not video_path.exists():
         return ([], "")
 
     frames_dir.mkdir(parents=True, exist_ok=True)
-    dur = duration_sec if duration_sec and duration_sec > 1.0 else 20.0
-    interval = max(1.0, dur / max_frames)
-    timestamps = [round(min(dur - 0.2, i * interval + 0.3), 2) for i in range(max_frames)]
-    # Deduplicate near-identical timestamps for very short videos
-    unique_ts: list[float] = []
-    for t in timestamps:
-        if not unique_ts or (t - unique_ts[-1]) >= 0.8:
-            unique_ts.append(max(0.0, t))
+    scene_ts = _detect_scene_timestamps(ffmpeg_bin, video_path)
+    targets = select_hybrid_timestamps(duration_sec, scene_ts, max_frames=max_frames)
 
     frame_paths: list[str] = []
-    frame_records: list[tuple[float, Path]] = []
-    for idx, ts in enumerate(unique_ts, start=1):
+    frame_records: list[tuple[float, str, Path]] = []
+    for idx, (ts, tag) in enumerate(targets, start=1):
         out_frame = safe_join(frames_dir, f"{stem}_frame_{idx:02d}.jpg")
         proc = subprocess.run(
             [
@@ -269,33 +326,39 @@ def _extract_video_storyboard(
         )
         if proc.returncode == 0 and out_frame.exists() and out_frame.stat().st_size > 0:
             frame_paths.append(out_frame.relative_to(app_dir).as_posix())
-            frame_records.append((ts, out_frame))
+            frame_records.append((ts, tag, out_frame))
 
     storyboard_rel = ""
     if frame_records:
         try:
-            with Image.open(frame_records[0][1]) as first_im:
+            with Image.open(frame_records[0][2]) as first_im:
                 fw, fh = first_im.size
             is_landscape = fw >= fh
             tile_w, tile_h = (384, 216) if is_landscape else (216, 384)
-            header_h = 28
+            header_h = 30
             pad = 12
             cols = 3
             rows = math.ceil(len(frame_records) / cols)
             sheet = Image.new(
                 "RGB",
                 (pad + cols * (tile_w + pad), pad + rows * (tile_h + header_h + pad)),
-                (15, 18, 25),
+                (18, 18, 21),
             )
             draw = ImageDraw.Draw(sheet)
-            for pos, (ts, fpath) in enumerate(frame_records):
+            font = load_ui_font(13)
+            for pos, (ts, tag, fpath) in enumerate(frame_records):
                 r = pos // cols
                 c = pos % cols
                 x0 = pad + c * (tile_w + pad)
                 y0 = pad + r * (tile_h + header_h + pad)
                 mins, secs = divmod(int(ts), 60)
-                draw.rectangle([x0, y0, x0 + tile_w, y0 + header_h - 2], fill=(42, 52, 72))
-                draw.text((x0 + 8, y0 + 6), f"Frame {pos + 1}  @{mins:02d}:{secs:02d}", fill=(240, 245, 255))
+                draw.rectangle([x0, y0, x0 + tile_w, y0 + header_h - 2], fill=(39, 39, 42))
+                draw.text(
+                    (x0 + 8, y0 + 6),
+                    f"#{pos + 1} @{mins:02d}:{secs:02d} [{tag}]",
+                    fill=(250, 250, 250),
+                    font=font,
+                )
                 with Image.open(fpath) as im:
                     thumb = ImageOps.contain(im.convert("RGB"), (tile_w, tile_h))
                     ox = x0 + (tile_w - thumb.width) // 2
@@ -317,17 +380,21 @@ def _download_single_video(
     frames_dir: Path,
     stem: str,
     app_dir: Path,
+    official_only: bool = False,
 ) -> VideoAsset:
     """Download a Google Play YouTube video or Apple App Store HLS/MP4 preview video."""
     v_asset = VideoAsset(source_url=url)
     try:
-        safe_url = validate_asset_url(url)
+        safe_url = validate_asset_url(url, check_dns=True)
         videos_dir.mkdir(parents=True, exist_ok=True)
         out_mp4 = safe_join(videos_dir, f"{stem}.mp4")
 
         if "youtube.com" in safe_url or "youtu.be" in safe_url:
+            if official_only:
+                v_asset.error = "Skipped YouTube video in --official-only mode"
+                return v_asset
             v_asset.platform_hint = "youtube"
-            import yt_dlp  # local import so optional failures are isolated
+            import yt_dlp
 
             ydl_opts: dict[str, Any] = {
                 "format": "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best[height<=1080]",
@@ -341,7 +408,6 @@ def _download_single_video(
             }
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 ydl.download([safe_url])
-            # Locate downloaded mp4/webm/mkv file if extension differed
             if not out_mp4.exists():
                 for candidate in videos_dir.glob(f"{stem}.*"):
                     if candidate.suffix.lower() in (".mp4", ".mkv", ".webm", ".mov"):
@@ -368,7 +434,6 @@ def _download_single_video(
                 check=False,
             )
             if proc.returncode != 0 or not out_mp4.exists():
-                # Retry with re-encode fallback for non-standard HLS streams
                 proc2 = subprocess.run(
                     [
                         ffmpeg_bin,
@@ -388,7 +453,7 @@ def _download_single_video(
                     raise RuntimeError(f"ffmpeg HLS download failed: {proc2.stderr.decode(errors='ignore')[-300:]}")
         else:
             v_asset.platform_hint = "apple_mp4"
-            resp = session.get(safe_url, stream=True, timeout=VIDEO_TIMEOUT_SEC)
+            resp = safe_http_get(session, safe_url, timeout=VIDEO_TIMEOUT_SEC, stream=True)
             resp.raise_for_status()
             total = 0
             with out_mp4.open("wb") as fh:
@@ -429,6 +494,7 @@ def download_all_assets(
     app_dir: Path,
     download_videos: bool = True,
     download_tablet: bool = True,
+    official_only: bool = False,
 ) -> AssetInventory:
     """Download all visual and video assets for a listing into structured subfolders."""
     assets_dir = safe_join(app_dir, "assets")
@@ -442,7 +508,6 @@ def download_all_assets(
     session = create_http_session(lang=record.lang, country=record.country)
     inventory = AssetInventory()
 
-    # Build image download task queue
     tasks: list[tuple[str, int, str, Path, str]] = []
     if record.icon_url:
         tasks.append(("icon", 0, record.icon_url, icon_dir, "icon"))
@@ -477,7 +542,6 @@ def download_all_assets(
     inventory.screenshots_phone = [phone_results[i] for i in sorted(phone_results)]
     inventory.screenshots_tablet = [tablet_results[i] for i in sorted(tablet_results)]
 
-    # Generate contact sheet for phone screenshots (or tablet fallback)
     sheet_source = inventory.screenshots_phone or inventory.screenshots_tablet
     if sheet_source:
         inventory.screenshots_sheet_path = _build_screenshots_contact_sheet(
@@ -486,11 +550,16 @@ def download_all_assets(
             safe_join(assets_dir, "screenshots_sheet.png"),
         )
 
-    # Download videos sequentially to avoid saturating ffmpeg/yt-dlp bandwidth
     if download_videos and record.video_urls:
         for idx, v_url in enumerate(record.video_urls[:3], start=1):
             v_asset = _download_single_video(
-                session, v_url, videos_dir, frames_dir, f"preview_{idx:02d}", app_dir
+                session,
+                v_url,
+                videos_dir,
+                frames_dir,
+                f"preview_{idx:02d}",
+                app_dir,
+                official_only=official_only,
             )
             inventory.videos.append(v_asset)
 

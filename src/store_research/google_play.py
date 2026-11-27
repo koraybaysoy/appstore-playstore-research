@@ -10,7 +10,7 @@ from typing import Any
 from google_play_scraper import Sort, app as gp_app, reviews as gp_reviews, search as gp_search
 
 from .models import AppRecord, ReviewSample
-from .utils import slugify
+from .utils import anonymize_reviewer_id, slugify
 
 logger = logging.getLogger(__name__)
 
@@ -124,11 +124,11 @@ def fetch_google_play_app(
                 sort=Sort.MOST_RELEVANT,
                 count=review_count,
             )
-            for rv in revs:
+            for idx, rv in enumerate(revs, start=1):
                 at = rv.get("at")
                 replied_at = rv.get("repliedAt")
                 review_samples.append(ReviewSample(
-                    author=str(rv.get("userName") or ""),
+                    author=anonymize_reviewer_id(str(rv.get("userName") or ""), idx),
                     rating=int(rv.get("score") or 0),
                     title="",
                     text=str(rv.get("content") or ""),

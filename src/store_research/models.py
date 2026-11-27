@@ -1,4 +1,4 @@
-"""Strongly typed data models for store listings, assets, and ASO metrics."""
+"""Strongly typed data models for store listings, assets, evidence ledgers, and ASO metrics."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ class VideoAsset:
 
 @dataclass
 class ReviewSample:
-    """Representative store review with optional developer reply."""
+    """Representative store review with anonymized author ID and optional developer reply."""
 
     author: str = ""
     rating: int = 0
@@ -76,6 +76,17 @@ class InAppEvent:
 
 
 @dataclass
+class EvidenceItem:
+    """Traceable local or store evidence reference for auditable ASO claims."""
+
+    evidence_id: str
+    category: str  # store_meta | icon | feature_graphic | screenshot | video | reviews
+    label: str
+    source_path_or_url: str
+    detail: str = ""
+
+
+@dataclass
 class AssetInventory:
     """Complete inventory of downloaded visual and video assets for one listing."""
 
@@ -89,7 +100,7 @@ class AssetInventory:
 
 @dataclass
 class ASOMetrics:
-    """Deterministic ASO/SEO metrics and baseline 0-100 scorecard."""
+    """Deterministic ASO/SEO metrics, copy naturalness audit, and baseline 0-100 scorecard."""
 
     brand_tier: str = "Challenger"  # Dominant | Established | Challenger
     title_chars: int = 0
@@ -111,6 +122,8 @@ class ASOMetrics:
     days_since_update: int | None = None
     developer_reply_rate: float = 0.0
     negative_review_themes: list[str] = field(default_factory=list)
+    copy_naturalness_score: int = 100
+    copy_slop_flags: list[str] = field(default_factory=list)
     dimension_scores: dict[str, float] = field(default_factory=dict)
     total_score: float = 0.0
     grade: str = "C"
@@ -169,6 +182,8 @@ class AppRecord:
     reviews: list[ReviewSample] = field(default_factory=list)
     assets: AssetInventory = field(default_factory=AssetInventory)
     aso: ASOMetrics = field(default_factory=ASOMetrics)
+    evidence_ledger: list[EvidenceItem] = field(default_factory=list)
+    is_own_app: bool = False
     fetched_at: str = ""
     raw_extra: dict[str, Any] = field(default_factory=dict)
 
@@ -188,6 +203,8 @@ class ResearchRun:
     lang: str
     created_at: str
     output_dir: str
+    official_only: bool = False
+    own_app_target: str = ""
     apps: list[AppRecord] = field(default_factory=list)
     cross_analysis: dict[str, Any] = field(default_factory=dict)
 

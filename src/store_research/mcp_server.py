@@ -1,4 +1,4 @@
-"""Local stdio MCP Server exposing Store Research & ASO tools to any MCP-compatible AI client."""
+"""Local stdio MCP Server exposing Store Research, ASO Intelligence, and Compliance tools."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from .app_store import search_app_store
 from .config import DEFAULT_RESEARCH_DIR
 from .copy_linter import lint_copy
 from .google_play import search_google_play
-from .pipeline import rebuild_run_reports, run_research
+from .pipeline import purge_campaign_media, rebuild_run_reports, run_research
 from .utils import safe_join
 
 mcp = _MCPServer("store-research-aso")
@@ -28,12 +28,17 @@ def search_stores(
     country: str = "us",
     lang: str = "en",
     limit: int = 8,
+    official_only: bool = False,
 ) -> dict[str, Any]:
     """Search Google Play Store and/or Apple App Store without downloading assets yet."""
     selected = (
-        ["google_play", "apple_app_store"]
-        if stores in ("both", "all")
-        else [s.strip() for s in stores.split(",") if s.strip()]
+        ["apple_app_store"]
+        if official_only
+        else (
+            ["google_play", "apple_app_store"]
+            if stores in ("both", "all")
+            else [s.strip() for s in stores.split(",") if s.strip()]
+        )
     )
     result: dict[str, Any] = {}
     if "google_play" in selected:
@@ -47,14 +52,16 @@ def search_stores(
 def run_market_research(
     query: str = "",
     targets: list[str] | None = None,
+    my_app: str = "",
     stores: str = "both",
     limit_per_store: int = 5,
     country: str = "us",
     lang: str = "en",
     campaign_name: str = "",
     download_videos: bool = True,
+    official_only: bool = False,
 ) -> dict[str, Any]:
-    """Run full App Store & Play Store market research: scrape metadata, download icons/screenshots/videos/storyboards, score ASO, and build reports + dashboard."""
+    """Run full App Store & Play Store research, optional own-app gap benchmark, compliance mode, reports, and dashboard."""
     selected = (
         ["google_play", "apple_app_store"]
         if stores in ("both", "all")
@@ -69,24 +76,30 @@ def run_market_research(
         lang=lang,
         campaign_name=campaign_name,
         download_videos=download_videos,
+        official_only=official_only,
+        my_app=my_app,
     )
     return {
         "run_id": run.run_id,
         "output_dir": run.output_dir,
+        "official_only": run.official_only,
         "app_count": len(run.apps),
         "cross_analysis": run.cross_analysis,
         "apps": [
             {
                 "store": a.store,
                 "app_id": a.app_id,
+                "is_own_app": a.is_own_app,
                 "folder_name": a.folder_name,
                 "title": a.title,
                 "aso_score": a.aso.total_score,
                 "grade": a.aso.grade,
+                "copy_naturalness_score": a.aso.copy_naturalness_score,
                 "icon_path": a.assets.icon.local_path if a.assets.icon else "",
                 "screenshots_sheet": a.assets.screenshots_sheet_path,
                 "storyboards": [v.storyboard_path for v in a.assets.videos if v.storyboard_path],
                 "report_path": str(Path(run.output_dir) / "apps" / a.folder_name / "report.md"),
+                "evidence_path": str(Path(run.output_dir) / "apps" / a.folder_name / "evidence.json"),
             }
             for a in run.apps
         ],
@@ -121,8 +134,16 @@ def rebuild_campaign_reports(campaign_folder_name: str) -> dict[str, Any]:
     return {
         "run_id": run.run_id,
         "output_dir": run.output_dir,
+        "official_only": run.official_only,
         "app_count": len(run.apps),
     }
+
+
+@mcp.tool()
+def purge_campaign_media_tool(campaign_folder_name: str, dry_run: bool = False) -> dict[str, Any]:
+    """Delete downloaded third-party media files under a campaign folder while keeping all Markdown/JSON/CSV reports."""
+    target_dir = safe_join(DEFAULT_RESEARCH_DIR, campaign_folder_name)
+    return purge_campaign_media(target_dir, dry_run=dry_run)
 
 
 @mcp.tool()

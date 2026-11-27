@@ -1,18 +1,36 @@
-"""Unit and security tests for the Store Research & ASO Intelligence Suite."""
+"""Unit, ASO intelligence, compliance, and security tests for the Store Research & ASO Suite."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from urllib.robotparser import RobotFileParser
 
 import pytest
 
-from store_research.analyzer import analyze_app, build_cross_analysis
+from store_research import utils
+from store_research.analyzer import (
+    analyze_app,
+    build_apple_100byte_keywords,
+    build_cross_analysis,
+    classify_hex_hue,
+)
 from store_research.app_store import _walk_json_extract
+from store_research.cli import build_parser
 from store_research.copy_linter import lint_copy
 from store_research.dashboard import write_dashboard
+from store_research.downloader import select_hybrid_timestamps
 from store_research.models import AppRecord, AssetInventory, ImageAsset, ResearchRun, ReviewSample
+from store_research.pipeline import purge_campaign_media, rebuild_run_reports
 from store_research.report_generator import write_app_outputs, write_run_outputs
-from store_research.utils import parse_store_target, safe_join, slugify, validate_asset_url
+from store_research.utils import (
+    anonymize_reviewer_id,
+    is_url_allowed_by_robots,
+    parse_store_target,
+    safe_join,
+    slugify,
+    validate_asset_url,
+)
 
 
 def test_slugify_handles_turkish_and_reserved_names() -> None:
@@ -95,20 +113,76 @@ def test_apple_serialized_json_extractor() -> None:
     assert len(state["events"]) == 1
 
 
-def test_aso_analyzer_and_reports_and_xss_safe_dashboard(tmp_path: Path) -> None:
-    rec = AppRecord(
+def test_anonymize_reviewer_id_and_robots_txt_enforcement() -> None:
+    assert anonymize_reviewer_id("John Doe", 1) == "reviewer_01"
+    assert anonymize_reviewer_id("Ayşe Yılmaz", 12) == "reviewer_12"
+    assert "John" not in anonymize_reviewer_id("John Doe", 3)
+
+    rp = RobotFileParser()
+    rp.parse(["User-agent: *", "Disallow: /blocked/", "Allow: /public/"])
+    origin = "https://apps.apple.com"
+    prev = utils._ROBOTS_CACHE.get(origin)
+    existed = origin in utils._ROBOTS_CACHE
+    try:
+        utils._ROBOTS_CACHE[origin] = rp
+        assert is_url_allowed_by_robots("https://apps.apple.com/public/app") is True
+        assert is_url_allowed_by_robots("https://apps.apple.com/blocked/secret") is False
+    finally:
+        if existed:
+            utils._ROBOTS_CACHE[origin] = prev
+        else:
+            utils._ROBOTS_CACHE.pop(origin, None)
+
+
+def test_apple_100byte_keywords_deduplication_and_hue_classifier() -> None:
+    kw_str = build_apple_100byte_keywords(
+        title_terms=["Merge", "Kingdom"],
+        subtitle_terms=["Offline", "Puzzle"],
+        candidate_pool=["merge", "kingdom", "offline", "dragon", "castle", "tactical", "hero", "dragon", "strategy"],
+        max_bytes=100,
+    )
+    parts = kw_str.split(",")
+    assert "merge" not in parts
+    assert "kingdom" not in parts
+    assert "offline" not in parts
+    assert "puzzle" not in parts
+    assert "dragon" in parts
+    assert len(parts) == len(set(parts))
+    assert ", " not in kw_str
+    assert len(kw_str.encode("utf-8")) <= 100
+
+    assert classify_hex_hue("#10B981") == "Emerald / Green"
+    assert classify_hex_hue("#EF4444") == "Crimson / Red"
+    assert classify_hex_hue("#2563EB") == "Cobalt / Blue"
+    assert classify_hex_hue("#18181B") == "Dark/Neutral"
+
+
+def test_hybrid_video_timestamps_combine_scene_and_interval() -> None:
+    ts = select_hybrid_timestamps(duration_sec=28.0, scene_timestamps=[3.2, 9.5, 16.4], max_frames=9)
+    assert len(ts) <= 9
+    tags = {tag for _, tag in ts}
+    assert "SCN" in tags
+    assert "TIM" in tags
+    # Sorted chronologically
+    times = [t for t, _ in ts]
+    assert times == sorted(times)
+
+
+def test_aso_analyzer_own_benchmark_evidence_and_xss_safe_dashboard(tmp_path: Path) -> None:
+    own_rec = AppRecord(
         store="google_play",
-        app_id="com.example.puzzle",
-        folder_name="gp_test-puzzle_com-example-puzzle",
+        app_id="com.example.ownpuzzle",
+        folder_name="gp_own-puzzle_com-example-ownpuzzle",
         country="us",
         lang="en",
-        store_url="https://play.google.com/store/apps/details?id=com.example.puzzle",
+        is_own_app=True,
+        store_url="https://play.google.com/store/apps/details?id=com.example.ownpuzzle",
         title="Merge Kingdom: Puzzle RPG",
         subtitle_or_short_desc="Build castles, merge dragons, and conquer tactical puzzle battles offline!",
         description=(
-            "Welcome to Merge Kingdom! Build your fantasy castle and merge powerful dragons.\n"
+            "Build your fantasy castle and merge dragons in three-minute rounds.\n"
             "Join 500K+ players worldwide in this tactical puzzle RPG adventure.\n"
-            "Download now and unlock legendary heroes, merge items, solve puzzles, and win battles.\n" * 6
+            "Download now and unlock heroes, merge items, solve puzzles, and win battles.\n" * 6
         ),
         description_html="<b>Merge Kingdom</b><br>Build castles",
         developer="Example Studio",
@@ -125,8 +199,8 @@ def test_aso_analyzer_and_reports_and_xss_safe_dashboard(tmp_path: Path) -> None
         feature_graphic_url="https://play-lh.googleusercontent.com/fg=w1024-h500",
         screenshot_phone_urls=[f"https://play-lh.googleusercontent.com/s{i}" for i in range(6)],
         reviews=[
-            ReviewSample(author="Alice", rating=5, text="Great game!", developer_reply="Thanks!"),
-            ReviewSample(author="Bob", rating=2, text="Too many ads and crash on level 5</script><script>alert(1)</script>"),
+            ReviewSample(author="reviewer_01", rating=5, text="Great game!", developer_reply="Thanks!"),
+            ReviewSample(author="reviewer_02", rating=2, text="Too many ads and crash on level 5</script><script>alert(1)</script>"),
         ],
         assets=AssetInventory(
             icon=ImageAsset(
@@ -137,7 +211,7 @@ def test_aso_analyzer_and_reports_and_xss_safe_dashboard(tmp_path: Path) -> None
                 height=512,
                 orientation="square",
                 aspect_ratio="1:1",
-                dominant_colors=["#FFAA00", "#112233"],
+                dominant_colors=["#EF4444", "#112233"],
                 downloaded=True,
             ),
             screenshots_phone=[
@@ -156,29 +230,83 @@ def test_aso_analyzer_and_reports_and_xss_safe_dashboard(tmp_path: Path) -> None
         ),
     )
 
-    metrics = analyze_app(rec)
-    assert metrics.brand_tier == "Challenger"
-    assert 50 <= metrics.total_score <= 100
-    assert "merge" in metrics.title_subtitle_overlap
-    assert any("Reklam" in t for t in metrics.negative_review_themes)
+    rival_rec = AppRecord(
+        store="apple_app_store",
+        app_id="1053012308",
+        folder_name="ios_rival-merge_1053012308",
+        country="us",
+        lang="en",
+        store_url="https://apps.apple.com/us/app/rival-merge/id1053012308",
+        title="Dragon Merge Tactics",
+        subtitle_or_short_desc="Offline Castle Card Strategy",
+        description=(
+            "Draft tactical units and merge dragons offline across 100 handcrafted stages. "
+            "Beat weekly bosses and unlock new castles without losing progress.\n" * 6
+        ),
+        developer="Rival Games",
+        category="Games",
+        rating=4.8,
+        ratings_count=150000,
+        free=True,
+        offers_iap=True,
+        last_updated="2026-11-22",
+        icon_url="https://is1-ssl.mzstatic.com/icon.png",
+        screenshot_phone_urls=[f"https://is1-ssl.mzstatic.com/s{i}.png" for i in range(7)],
+        video_urls=["https://video-ssl.itunes.apple.com/preview.m3u8"],
+        assets=AssetInventory(
+            icon=ImageAsset(
+                kind="icon",
+                source_url="https://is1-ssl.mzstatic.com/icon.png",
+                local_path="assets/icon/icon.png",
+                width=1024,
+                height=1024,
+                orientation="square",
+                aspect_ratio="1:1",
+                dominant_colors=["#DC2626", "#18181B"],
+                downloaded=True,
+            ),
+        ),
+    )
 
-    app_dir = tmp_path / "apps" / rec.folder_name
-    out_app = write_app_outputs(rec, app_dir)
-    assert out_app["metadata_json"].exists()
-    assert out_app["metadata_md"].exists()
-    assert out_app["report_md"].exists()
+    metrics_own = analyze_app(own_rec)
+    analyze_app(rival_rec)
+    assert metrics_own.brand_tier == "Challenger"
+    assert 50 <= metrics_own.total_score <= 100
+    assert 0 <= metrics_own.copy_naturalness_score <= 100
+    assert "merge" in metrics_own.title_subtitle_overlap
+    assert any("Reklam" in t for t in metrics_own.negative_review_themes)
+    assert any(ev.evidence_id == "EV-ICON-01" for ev in own_rec.evidence_ledger)
 
-    cross = build_cross_analysis([rec])
+    for rec in (own_rec, rival_rec):
+        app_dir = tmp_path / "apps" / rec.folder_name
+        out_app = write_app_outputs(rec, app_dir)
+        assert out_app["metadata_json"].exists()
+        assert out_app["evidence_json"].exists()
+        assert out_app["metadata_md"].exists()
+        assert out_app["report_md"].exists()
+        # Zero em-dashes or en-dashes in generated reports
+        report_txt = out_app["report_md"].read_text(encoding="utf-8")
+        assert "\u2014" not in report_txt
+        assert "\u2013" not in report_txt
+
+    cross = build_cross_analysis([own_rec, rival_rec])
+    assert cross["own_app_benchmark"] is not None
+    assert cross["own_app_benchmark"]["own_title"] == "Merge Kingdom: Puzzle RPG"
+    assert len(cross["recommended_differentiation_hues"]) == 3
+    assert "must_have" in cross["keyword_tiers"]
+
     run = ResearchRun(
         run_id="test_run",
         campaign_name="Test Campaign",
         query="merge puzzle",
-        stores=["google_play"],
+        stores=["google_play", "apple_app_store"],
         country="us",
         lang="en",
         created_at="2026-11-26T12:00:00Z",
         output_dir=str(tmp_path),
-        apps=[rec],
+        official_only=True,
+        own_app_target="com.example.ownpuzzle",
+        apps=[own_rec, rival_rec],
         cross_analysis=cross,
     )
     out_run = write_run_outputs(run, tmp_path)
@@ -186,14 +314,73 @@ def test_aso_analyzer_and_reports_and_xss_safe_dashboard(tmp_path: Path) -> None
     assert out_run["optimization_plan"].exists()
     assert out_run["apps_index_csv"].exists()
 
+    gen_txt = out_run["general_report"].read_text(encoding="utf-8")
+    plan_txt = out_run["optimization_plan"].read_text(encoding="utf-8")
+    assert "\u2014" not in gen_txt and "\u2013" not in gen_txt
+    assert "\u2014" not in plan_txt and "\u2013" not in plan_txt
+
     dash = write_dashboard(run, tmp_path)
     html_text = dash.read_text(encoding="utf-8")
     js_text = (tmp_path / "dashboard.js").read_text(encoding="utf-8")
-    # Security verification: script breakout prevented, strict CSP present, no innerHTML
+    # Security & CSP verification: no script breakout, strict CSP, zero inline style attr, zero innerHTML
     assert "</script><script>alert(1)" not in html_text
     assert "Content-Security-Policy" in html_text
+    assert 'style="' not in html_text
     assert "innerHTML" not in js_text
     assert "document.write" not in js_text
+
+    # Rebuild persists official_only and own_app_target
+    rebuilt = rebuild_run_reports(tmp_path)
+    assert rebuilt.official_only is True
+    assert rebuilt.own_app_target == "com.example.ownpuzzle"
+    assert len(rebuilt.apps) == 2
+
+
+def test_purge_campaign_media_dry_run_and_preserve_reports(tmp_path: Path) -> None:
+    app_dir = tmp_path / "apps" / "gp_demo_com-demo"
+    icon_file = app_dir / "assets" / "icon" / "icon.png"
+    vid_file = app_dir / "assets" / "videos" / "preview_01.mp4"
+    icon_file.parent.mkdir(parents=True, exist_ok=True)
+    vid_file.parent.mkdir(parents=True, exist_ok=True)
+    icon_file.write_bytes(b"fake-png-bytes")
+    vid_file.write_bytes(b"fake-mp4-video-bytes")
+
+    report_file = app_dir / "report.md"
+    ev_file = app_dir / "evidence.json"
+    master_file = tmp_path / "GENEL_RAPOR.md"
+    report_file.write_text("# Report", encoding="utf-8")
+    ev_file.write_text(json.dumps({"evidence": []}), encoding="utf-8")
+    master_file.write_text("# Master", encoding="utf-8")
+
+    dry = purge_campaign_media(tmp_path, dry_run=True)
+    assert dry["dry_run"] is True
+    assert dry["files_matched"] == 2
+    assert icon_file.exists() and vid_file.exists()
+
+    real = purge_campaign_media(tmp_path, dry_run=False)
+    assert real["dry_run"] is False
+    assert real["files_matched"] == 2
+    assert not icon_file.exists()
+    assert not vid_file.exists()
+    assert not (app_dir / "assets").exists()
+    # Authored reports remain untouched
+    assert report_file.exists()
+    assert ev_file.exists()
+    assert master_file.exists()
+
+
+def test_cli_parser_supports_official_only_my_app_and_purge_media() -> None:
+    parser = build_parser()
+    args_res = parser.parse_args([
+        "research", "--query", "deckbuilder", "--official-only", "--my-app", "id1053012308", "--limit", "3"
+    ])
+    assert args_res.official_only is True
+    assert args_res.my_app == "id1053012308"
+    assert args_res.limit == 3
+
+    args_purge = parser.parse_args(["purge-media", "research/demo", "--dry-run"])
+    assert args_purge.command == "purge-media"
+    assert args_purge.dry_run is True
 
 
 def test_copy_linter_catches_en_and_tr_slop_and_enforces_keyword_lock() -> None:
@@ -244,4 +431,3 @@ def test_copy_linter_catches_en_and_tr_slop_and_enforces_keyword_lock() -> None:
     override_en = "Defend the frozen realm with 12 tactical towers and beat every boss offline."
     res_override = lint_copy(override_en, lang="en", field="gp_short_desc", locked_keywords=["realm", "towers", "offline"])
     assert res_override.passed
-

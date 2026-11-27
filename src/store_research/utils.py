@@ -1,16 +1,21 @@
-"""Security-first utilities: path guards, URL validation, HTTP client, input parsing."""
+"""Security-first utilities: path guards, SSRF/DNS validation, robots.txt, PII anonymization, HTTP client, fonts."""
 
 from __future__ import annotations
 
 import ipaddress
+import logging
 import os
 import re
+import socket
+import threading
 import unicodedata
 from pathlib import Path
 from typing import Literal
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
+from urllib.robotparser import RobotFileParser
 
 import requests
+from PIL import ImageFont
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -20,11 +25,17 @@ from .config import (
     REQUEST_TIMEOUT_SEC,
 )
 
+logger = logging.getLogger(__name__)
+
 _WINDOWS_RESERVED_NAMES = frozenset({
     "con", "prn", "aux", "nul",
     *(f"com{i}" for i in range(1, 10)),
     *(f"lpt{i}" for i in range(1, 10)),
 })
+
+_ROBOTS_LOCK = threading.Lock()
+_ROBOTS_CACHE: dict[str, RobotFileParser | None] = {}
+MAX_SAFE_REDIRECTS = 5
 
 
 def slugify(value: str, max_len: int = 48) -> str:
@@ -32,7 +43,6 @@ def slugify(value: str, max_len: int = 48) -> str:
     if not isinstance(value, str):
         return "item"
     normalized = unicodedata.normalize("NFKD", value)
-    # Transliterate common Turkish characters before ASCII folding
     tr_map = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
     cleaned = normalized.translate(tr_map).encode("ascii", "ignore").decode("ascii")
     cleaned = re.sub(r"[^a-zA-Z0-9]+", "-", cleaned.lower()).strip("-")
@@ -59,8 +69,29 @@ def safe_join(base_dir: Path, *parts: str) -> Path:
     return candidate
 
 
-def validate_asset_url(url: str) -> str:
-    """Validate an asset or store URL against scheme, IP, and domain allow-list."""
+def anonymize_reviewer_id(raw_author: str, index: int) -> str:
+    """Return a KVKK/GDPR-safe anonymized reviewer token instead of personal usernames."""
+    _ = raw_author
+    return f"reviewer_{max(1, int(index)):02d}"
+
+
+def verify_host_public_dns(host: str) -> None:
+    """Resolve hostname via DNS and block any loopback, private, link-local, or reserved IP."""
+    try:
+        infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+    except OSError as exc:
+        raise ValueError(f"DNS lookup failed for host {host!r}: {exc}") from exc
+    if not infos:
+        raise ValueError(f"DNS returned no addresses for host {host!r}")
+    for entry in infos:
+        ip_str = entry[4][0]
+        ip_obj = ipaddress.ip_address(ip_str)
+        if not ip_obj.is_global:
+            raise ValueError(f"Blocked non-public IP resolution ({ip_str}) for host {host!r}")
+
+
+def validate_asset_url(url: str, check_dns: bool = False) -> str:
+    """Validate an asset or store URL against scheme, IP, domain allow-list, and optional DNS check."""
     if not isinstance(url, str) or not url.strip():
         raise ValueError("Empty URL")
     trimmed = url.strip()
@@ -68,13 +99,11 @@ def validate_asset_url(url: str) -> str:
     if parsed.scheme not in ("https", "http"):
         raise ValueError(f"Disallowed URL scheme: {parsed.scheme!r}")
     if parsed.scheme == "http":
-        # Upgrade known store CDN links to HTTPS
         trimmed = "https://" + trimmed[len("http://"):]
         parsed = urlparse(trimmed)
     host = (parsed.hostname or "").lower().strip(".")
     if not host:
         raise ValueError("Missing hostname in URL")
-    # Reject raw IP addresses (SSRF defense against loopback/metadata endpoints)
     try:
         ipaddress.ip_address(host)
         raise ValueError(f"Direct IP URLs are not allowed: {host}")
@@ -89,7 +118,55 @@ def validate_asset_url(url: str) -> str:
     )
     if not allowed:
         raise ValueError(f"Host {host!r} is not in the store/CDN allow-list")
+    if check_dns:
+        verify_host_public_dns(host)
     return trimmed
+
+
+def is_url_allowed_by_robots(
+    url: str,
+    user_agent: str = DEFAULT_USER_AGENT,
+    timeout: int = 8,
+) -> bool:
+    """Check robots.txt for the target origin (cached per origin; respects Disallow rules)."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    with _ROBOTS_LOCK:
+        cached = _ROBOTS_CACHE.get(origin)
+        in_cache = origin in _ROBOTS_CACHE
+
+    if not in_cache:
+        parser: RobotFileParser | None = None
+        robots_url = f"{origin}/robots.txt"
+        try:
+            safe_robots = validate_asset_url(robots_url, check_dns=True)
+            resp = requests.get(
+                safe_robots,
+                headers={"User-Agent": user_agent},
+                timeout=timeout,
+                allow_redirects=False,
+            )
+            if resp.status_code == 200 and resp.text:
+                rp = RobotFileParser()
+                rp.parse(resp.text.splitlines())
+                parser = rp
+            elif resp.status_code in (401, 403):
+                # Strict fallback: explicit auth denial on robots.txt -> disallow scraping
+                rp = RobotFileParser()
+                rp.parse(["User-agent: *", "Disallow: /"])
+                parser = rp
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("robots.txt lookup skipped for %s: %s", origin, exc)
+            parser = None
+        with _ROBOTS_LOCK:
+            _ROBOTS_CACHE[origin] = parser
+        cached = parser
+
+    if cached is None:
+        return True
+    return bool(cached.can_fetch(user_agent, url) and cached.can_fetch("*", url))
 
 
 def create_http_session(lang: str = "en", country: str = "us") -> requests.Session:
@@ -110,6 +187,34 @@ def create_http_session(lang: str = "en", country: str = "us") -> requests.Sessi
     return session
 
 
+def safe_http_get(
+    session: requests.Session,
+    url: str,
+    params: dict[str, str | int] | None = None,
+    timeout: int = REQUEST_TIMEOUT_SEC,
+    stream: bool = False,
+) -> requests.Response:
+    """Perform an HTTPS GET validating allow-list and public DNS on every redirect hop."""
+    current = validate_asset_url(url, check_dns=True)
+    current_params = params
+    for _ in range(MAX_SAFE_REDIRECTS + 1):
+        resp = session.get(
+            current,
+            params=current_params,
+            timeout=timeout,
+            stream=stream,
+            allow_redirects=False,
+        )
+        current_params = None
+        if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get("Location"):
+            next_url = urljoin(current, resp.headers["Location"])
+            resp.close()
+            current = validate_asset_url(next_url, check_dns=True)
+            continue
+        return resp
+    raise ValueError(f"Too many redirects when fetching {url}")
+
+
 def http_get_json(
     session: requests.Session,
     url: str,
@@ -117,26 +222,35 @@ def http_get_json(
     timeout: int = REQUEST_TIMEOUT_SEC,
 ) -> dict:
     """Perform an HTTPS GET and decode JSON safely."""
-    safe_url = validate_asset_url(url)
-    resp = session.get(safe_url, params=params, timeout=timeout)
+    resp = safe_http_get(session, url, params=params, timeout=timeout, stream=False)
     resp.raise_for_status()
     return resp.json()
+
+
+def load_ui_font(size: int = 14) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """Load a crisp TrueType font with Turkish/UTF-8 glyph coverage across Windows/macOS/Linux."""
+    candidates = [
+        "C:/Windows/Fonts/segoeui.ttf",
+        "C:/Windows/Fonts/arial.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/SFNS.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "DejaVuSans.ttf",
+        "arial.ttf",
+    ]
+    for path in candidates:
+        try:
+            return ImageFont.truetype(path, size=size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
 
 
 def parse_store_target(
     raw: str,
 ) -> tuple[Literal["google_play", "apple_app_store", "query"], str, str | None]:
-    """Classify a user target string into (kind, identifier, optional_country).
-
-    Examples:
-        - 'https://play.google.com/store/apps/details?id=com.supercell.clashroyale'
-          -> ('google_play', 'com.supercell.clashroyale', None)
-        - 'https://apps.apple.com/tr/app/clash-royale/id1053012308'
-          -> ('apple_app_store', '1053012308', 'tr')
-        - 'com.supercell.clashroyale' -> ('google_play', 'com.supercell.clashroyale', None)
-        - 'id1053012308' or '1053012308' -> ('apple_app_store', '1053012308', None)
-        - 'merge puzzle game' -> ('query', 'merge puzzle game', None)
-    """
+    """Classify a user target string into (kind, identifier, optional_country)."""
     text = raw.strip()
     if text.startswith(("http://", "https://")):
         parsed = urlparse(text)
@@ -153,11 +267,9 @@ def parse_store_target(
             if m_id:
                 country = m_country.group(1).lower() if m_country else None
                 return ("apple_app_store", m_id.group(1), country)
-    # Direct Apple ID format
     m_apple = re.fullmatch(r"(?:id)?(\d{7,12})", text, flags=re.IGNORECASE)
     if m_apple:
         return ("apple_app_store", m_apple.group(1), None)
-    # Direct Android package format (e.g. com.company.appname)
     if re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+){1,}", text):
         return ("google_play", text, None)
     return ("query", text, None)

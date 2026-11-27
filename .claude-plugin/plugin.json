@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin.json",
   "name": "store-research",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Local Apple App Store & Google Play competitor research, visual/video asset downloader, ASO audit generator, and anti-AI-slop EN/TR store copy linter.",
   "author": {
     "name": "koraybaysoy",

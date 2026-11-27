@@ -327,7 +327,7 @@ def lint_copy(
             issues.append(LintIssue(
                 severity="warning",
                 code="REPEATED_OPENERS",
-                message=f"Üst üste 3 cümle '{first_words[i]}' kelimesiyle başlıyor — cümle girişlerini çeşitlendir.",
+                message=f"Üst üste 3 cümle '{first_words[i]}' kelimesiyle başlıyor; cümle girişlerini çeşitlendir.",
             ))
             penalty += 8
             break

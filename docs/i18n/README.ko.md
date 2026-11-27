@@ -22,6 +22,13 @@
   <img src="https://img.shields.io/badge/Agents-Claude%20%7C%20Codex%20%7C%20Antigravity%20%7C%20Cursor%20%7C%20Copilot-0EA5E9" alt="Multi-Agent Compatible">
 </p>
 
+<br>
+
+<p>
+  <img src="../../assets/dashboard-preview.png" alt="경쟁작 ASO 매트릭스, 키워드 티어, 아이콘 색상 공백, 증거 원장을 보여주는 로컬 Store Research HTML 대시보드 미리보기" width="100%">
+</p>
+<p><sub>각 분석 완료 후 자동 생성되는 완전 로컬 ASO 분석 스튜디오(<code>dashboard.html</code>, 무CDN, 엄격한 CSP, 라이트/다크 모드 지원).</sub></p>
+
 </div>
 
 ---
@@ -45,6 +52,8 @@
   - 앱별 `metadata.json`, `metadata.md`, `report.md` 및 캠페인 전체 `apps_index.csv`, `GENEL_RAPOR.md`, `UYGULAMA_OPTIMIZASYON_PLANI.md`, 외부 CDN과 `innerHTML` 없는 로컬 `dashboard.html` 생성.
 - **AI 상투어 검사 및 키워드 잠금 검증 (`lint-copy`):**
   - 영어 및 터키어 스토어 문구에서 em 대시, AI 상투 표현, 단조로운 문장 리듬을 검출하고 잠금 지정한 ASO 키워드의 100% 보존 여부를 검증합니다.
+- **자사 앱 비교, 공식 API 준수 모드 및 미디어 정리 (`--my-app`, `--official-only`, `purge-media`):**
+  - 자사 앱을 시장 평균 및 카테고리 리더와 직접 비교(`--my-app`)하고, 중복 없는 Apple 100바이트 키워드와 아이콘 색상 공백을 추천합니다. 리뷰 작성자 자동 익명화(`reviewer_XX`), `robots.txt` 준수, 공식 API 전용 모드(`--official-only`), 리포트를 유지한 외부 미디어 삭제(`purge-media`)를 지원합니다.
 
 ## Plugin 또는 Agent Skills로 한 번에 설치
 

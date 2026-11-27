@@ -22,6 +22,13 @@
   <img src="https://img.shields.io/badge/Agents-Claude%20%7C%20Codex%20%7C%20Antigravity%20%7C%20Cursor%20%7C%20Copilot-0EA5E9" alt="Multi-Agent Compatible">
 </p>
 
+<br>
+
+<p>
+  <img src="../../assets/dashboard-preview.png" alt="本地 Store Research 与 ASO HTML 仪表板预览，展示竞品 ASO 矩阵、关键词分层、图标色相空位与证据索引" width="100%">
+</p>
+<p><sub>每次调研完成后自动生成的独立本地 ASO 分析工作台（<code>dashboard.html</code>，零 CDN，严格 CSP，支持浅色与深色模式）。</sub></p>
+
 </div>
 
 ---
@@ -46,6 +53,8 @@
   - 为每款应用生成 `metadata.json`、`metadata.md`、`report.md`，并汇总输出 `apps_index.csv`、`GENEL_RAPOR.md`、`UYGULAMA_OPTIMIZASYON_PLANI.md` 及无外部 CDN、带严格 CSP 的本地交互面板 `dashboard.html`。
 - **去 AI 味与关键词锁定检查 (`lint-copy`)：**
   - 检测英文/土耳其语商店文案中的长破折号、AI 套话与重复句式，同时强制校验所有锁定的 ASO 关键词 100% 保留。
+- **自有应用对标、合规模式与媒体清理 (`--my-app`, `--official-only`, `purge-media`)：**
+  - 支持用 `--my-app` 将自有应用与市场均值及品类头部逐项对比，生成去重的 Apple 100 字节关键词与图标色相差异化建议；默认匿名化评论作者 (`reviewer_XX`)，遵守 `robots.txt`，支持 `--official-only` 官方 API 模式与保留报告的 `purge-media` 清理命令。
 
 ## 以 Plugin 或 Agent Skills 一键安装
 

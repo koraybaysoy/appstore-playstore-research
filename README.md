@@ -22,6 +22,13 @@
   <img src="https://img.shields.io/badge/Agents-Claude%20%7C%20Codex%20%7C%20Antigravity%20%7C%20Cursor%20%7C%20Copilot-0EA5E9" alt="Multi-Agent Compatible">
 </p>
 
+<br>
+
+<p>
+  <img src="assets/dashboard-preview.png" alt="Store Research and ASO Studio local HTML dashboard preview showing competitor ASO benchmark matrix, keyword tiers, blue-ocean icon hues, and creative audit ledger" width="100%">
+</p>
+<p><sub>Self-contained local ASO studio (<code>dashboard.html</code>, top-nav analytics layout, zero CDNs, strict CSP, Light and Dark modes) generated automatically after each research run.</sub></p>
+
 </div>
 
 ---
@@ -41,13 +48,16 @@ This toolkit runs locally on your machine with zero API fees. Point it at a genr
   - Downloads icons, feature graphics, phone/tablet screenshots, YouTube videos (`yt-dlp`), and Apple HLS `.m3u8` preview videos (`ffmpeg`).
   - Extracts dominant color palettes, dimensions, orientations, and aspect ratios via Pillow.
   - Builds a numbered `screenshots_sheet.png` contact sheet and timestamped `*_storyboard.png` video grids for fast side-by-side review.
-- **2026 ASO & SEO Scoring:**
-  - Checks Apple limits (30-char title, 30-char subtitle, 100-byte keywords) and Google Play limits (30-char title, 80-char short description, 4,000-char NLP description, prohibited title terms).
-  - Computes 6-dimension 0-100 ASO scores, brand maturity tiers (`Dominant`, `Established`, `Challenger`), unigram/bigram keyword maps, and negative review complaint themes.
-- **Reports & Local Comparison Studio:**
-  - Outputs per-app `metadata.json`, `metadata.md`, `report.md`, plus campaign-level `apps_index.csv`, `GENEL_RAPOR.md`, `UYGULAMA_OPTIMIZASYON_PLANI.md`, and a self-contained local `dashboard.html` (zero external CDNs, strict CSP, no `innerHTML`).
-- **Anti-AI-Slop Copy Linter with Keyword-Lock (`lint-copy`):**
-  - Validates English and Turkish store copy against em-dashes, AI buzzwords, repetitive sentence structures, and pronoun mixing while enforcing 100% preservation of your locked ASO keywords.
+- **2026 Systematic ASO & SEO Intelligence:**
+  - Checks Apple limits (30-char title, 30-char subtitle, deduplicated 100-byte keywords excluding title/subtitle words) and Google Play limits (30-char title, 80-char short description, 4,000-char NLP description, prohibited title terms).
+  - Computes 6-dimension 0-100 ASO scores, brand maturity tiers (`Dominant`, `Established`, `Challenger`), Must-Have vs. Opportunity keyword tiers with iOS/Google Play splits, Blue-Ocean icon hue differentiation recommendations, competitor description naturalness scores (`lint-copy`), and negative review complaint themes.
+  - Supports `--my-app <URL|ID>` to generate an automatic head-to-head gap benchmark comparing your live listing against the market average and category leader.
+- **Reports, Evidence Ledger & Local Comparison Studio:**
+  - Outputs per-app `metadata.json`, `evidence.json` (`EV-*` IDs), `metadata.md`, `report.md`, plus campaign-level `apps_index.csv`, `GENEL_RAPOR.md`, `UYGULAMA_OPTIMIZASYON_PLANI.md`, and a self-contained Light/Dark top-nav `dashboard.html` (zero external CDNs, strict CSP, no `innerHTML`).
+- **Natural Copy Linter with Keyword-Lock (`lint-copy`):**
+  - Validates English and Turkish store copy against em/en dashes, AI buzzwords, repetitive sentence structures, and pronoun mixing while enforcing 100% preservation of your locked ASO keywords.
+- **Compliance Mode & Media Cleanup (`--official-only`, `purge-media`):**
+  - Restricts collection to official Apple iTunes Search/Lookup and RSS APIs when strict compliance is required, anonymizes reviewer identities (`reviewer_XX`) by default, respects `robots.txt`, and deletes downloaded third-party media via `purge-media` while keeping all authored reports intact.
 
 ## Install as Plugin or Agent Skills
 
@@ -133,22 +143,36 @@ bash ./setup.sh
   --lang en \
   --name "roguelike-deckbuilder-us"
 
-# 3. Analyze specific store URLs or IDs directly
+# 3. Benchmark your own live app head-to-head against top competitors
 ./.venv/bin/python -m store_research.cli research \
-  --targets "https://play.google.com/store/apps/details?id=com.supercell.clashroyale" "https://apps.apple.com/us/app/clash-royale/id1053012308" \
-  --name "clash-royale-benchmark"
+  --query "roguelike deckbuilder" \
+  --my-app "https://apps.apple.com/us/app/your-app/id1234567890" \
+  --stores both \
+  --limit 5 \
+  --name "roguelike-my-app-gap"
 
-# 4. Validate drafted EN or TR store copy for AI slop and locked ASO keywords
+# 4. Strict compliance mode (official Apple iTunes + RSS APIs only, no HTML scraping or yt-dlp)
+./.venv/bin/python -m store_research.cli research \
+  --query "roguelike deckbuilder" \
+  --official-only \
+  --limit 5 \
+  --name "roguelike-official-only"
+
+# 5. Validate drafted EN or TR store copy for natural style and locked ASO keywords
 ./.venv/bin/python -m store_research.cli lint-copy \
   --lang en \
   --field apple_subtitle \
   --keywords "merge,puzzle,offline" \
   --text "Offline Merge & Logic Puzzle"
 
-# 5. Rebuild reports and dashboard.html without re-downloading assets
+# 6. Purge downloaded third-party competitor media while keeping all Markdown/JSON/CSV reports
+./.venv/bin/python -m store_research.cli purge-media "research/<campaign_folder>" --dry-run
+./.venv/bin/python -m store_research.cli purge-media "research/<campaign_folder>"
+
+# 7. Rebuild reports and dashboard.html without re-downloading assets
 ./.venv/bin/python -m store_research.cli rebuild "research/<campaign_folder>"
 
-# 6. List saved campaigns
+# 8. List saved campaigns
 ./.venv/bin/python -m store_research.cli list
 ```
 
@@ -185,7 +209,7 @@ Verify every drafted store text with lint-copy until PASS with 100% locked keywo
 }
 ```
 
-Exposed MCP tools: `search_stores`, `run_market_research`, `list_research_campaigns`, `rebuild_campaign_reports`, and `lint_store_copy`.
+Exposed MCP tools: `search_stores`, `run_market_research`, `list_research_campaigns`, `rebuild_campaign_reports`, `purge_campaign_media_tool`, and `lint_store_copy`.
 
 ## Output Structure
 
@@ -214,13 +238,15 @@ research/
                 └── video_frames/      # Keyframes + timestamped *_storyboard.png
 ```
 
-## Security & Privacy Notes
+## Security, Privacy & Responsible Use
 
-- **SSRF Protection:** Asset and video downloads are restricted to HTTPS and allow-listed Apple, Google, and YouTube CDN hosts.
-- **Path Safety:** All generated folders and filenames are slugified and checked against directory traversal.
-- **Subprocess Safety:** `ffmpeg` and `ffprobe` are always called with `shell=False` and explicit argument arrays.
-- **Safe Local Dashboard:** `dashboard.html` enforces a strict Content Security Policy and builds all DOM nodes via `document.createElement` and `textContent` (no `innerHTML`).
-- **Prompt Injection Defense:** Agent rules explicitly treat scraped descriptions and user reviews as untrusted data.
+- **SSRF & DNS Protection:** Asset and video downloads are restricted to HTTPS, allow-listed Apple, Google, and YouTube CDN hosts, per-hop redirect validation, and public DNS IP verification.
+- **Path & Subprocess Safety:** All generated folders and filenames are slugified and checked against directory traversal. `ffmpeg` and `ffprobe` always run with `shell=False` and explicit argument arrays.
+- **Safe Local Dashboard:** `dashboard.html` enforces a strict Content Security Policy (`style-src 'self'`, zero inline styles, zero CDNs) and builds all DOM nodes via `document.createElement` and `textContent` (no `innerHTML`).
+- **Prompt Injection Defense:** Agent rules explicitly treat scraped store text and user reviews as untrusted data.
+- **KVKK / GDPR Reviewer Anonymization:** Reviewer usernames from both stores are automatically replaced with anonymous tokens (`reviewer_01`, `reviewer_02`, ...) before writing JSON or Markdown outputs.
+- **Compliance Mode (`--official-only`) & `robots.txt`:** Pass `--official-only` in strict corporate or ToS-sensitive workflows to rely strictly on official Apple iTunes Search/Lookup and RSS feeds (skipping Google Play scraping, `apps.apple.com` HTML scraping, and `yt-dlp`). Standard web fetches check `robots.txt` before reading.
+- **Third-Party Copyright & Media Retention (`purge-media`):** Competitor icons, screenshots, feature graphics, and preview videos belong strictly to their respective publishers and are downloaded solely for local, temporary research. Never redistribute them or ship them in your own product. Run `store-research purge-media <campaign_dir>` after your review to delete all third-party media while preserving your authored Markdown reports and metrics.
 
 ## Built With
 

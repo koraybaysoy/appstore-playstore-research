@@ -12,7 +12,8 @@ from .app_store import search_app_store
 from .config import DEFAULT_RESEARCH_DIR
 from .copy_linter import lint_copy
 from .google_play import search_google_play
-from .pipeline import rebuild_run_reports, run_research
+from .pipeline import purge_campaign_media, rebuild_run_reports, run_research
+from .utils import format_bytes
 
 
 def _configure_logging(verbose: bool) -> None:
@@ -25,6 +26,8 @@ def _configure_logging(verbose: bool) -> None:
 
 def _cmd_search(args: argparse.Namespace) -> int:
     stores = _parse_stores(args.stores)
+    if args.official_only:
+        stores = ["apple_app_store"]
     out: dict[str, list] = {}
     if "google_play" in stores:
         out["google_play"] = search_google_play(args.query, lang=args.lang, country=args.country, limit=args.limit)
@@ -60,9 +63,12 @@ def _cmd_research(args: argparse.Namespace) -> int:
         download_tablet=not args.no_tablet,
         fetch_reviews=not args.no_reviews,
         review_count=args.review_count,
+        official_only=bool(args.official_only),
+        my_app=args.my_app or "",
     )
-    print(f"\n✅ Araştırma tamamlandı: {run.output_dir}")
+    print(f"\n[OK] Araştırma tamamlandı: {run.output_dir}")
     print(f"   İncelenen uygulama sayısı : {len(run.apps)}")
+    print(f"   Uyumluluk modu            : {'OFFICIAL APIs ONLY' if run.official_only else 'Lokal Araştırma'}")
     print(f"   Ortalama ASO skoru        : {run.cross_analysis.get('avg_aso_score', 0)}/100")
     print(f"   Genel Rapor               : {Path(run.output_dir) / 'GENEL_RAPOR.md'}")
     print(f"   Optimizasyon & Asset Planı: {Path(run.output_dir) / 'UYGULAMA_OPTIMIZASYON_PLANI.md'}")
@@ -72,7 +78,20 @@ def _cmd_research(args: argparse.Namespace) -> int:
 
 def _cmd_rebuild(args: argparse.Namespace) -> int:
     run = rebuild_run_reports(Path(args.campaign_dir))
-    print(f"✅ Raporlar ve dashboard yeniden üretildi: {run.output_dir} ({len(run.apps)} uygulama)")
+    print(f"[OK] Raporlar ve dashboard yeniden üretildi: {run.output_dir} ({len(run.apps)} uygulama)")
+    return 0
+
+
+def _cmd_purge_media(args: argparse.Namespace) -> int:
+    res = purge_campaign_media(Path(args.campaign_dir), dry_run=bool(args.dry_run))
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+    mode = "DRY-RUN (silinmedi)" if res["dry_run"] else "TEMİZLENDİ"
+    print(f"[{mode}] {res['campaign_dir']}")
+    print(f"   Eşleşen 3. parti medya dosyası : {res['files_matched']}")
+    print(f"   Açılan alan                    : {format_bytes(res['reclaimed_bytes'])}")
+    print("   Korunan çıktılar               : GENEL_RAPOR.md, UYGULAMA_OPTIMIZASYON_PLANI.md, report.md, metadata.*, evidence.json, dashboard.html")
     return 0
 
 
@@ -89,9 +108,10 @@ def _cmd_list(args: argparse.Namespace) -> int:
         cfg_file = d / "run_config.json"
         if cfg_file.exists():
             cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+            mode_tag = "official-only" if cfg.get("official_only") else "local"
             print(
                 f"- {d.name} | {cfg.get('campaign_name')} | "
-                f"{cfg.get('app_count', 0)} uygulama | {cfg.get('country', '').upper()}/{cfg.get('lang', '')}"
+                f"{cfg.get('app_count', 0)} uygulama | {cfg.get('country', '').upper()}/{cfg.get('lang', '')} | {mode_tag}"
             )
         else:
             print(f"- {d.name}")
@@ -168,6 +188,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_search.add_argument("--country", default="us", help="Ülke kodu (ör: us, tr, de)")
     p_search.add_argument("--lang", default="en", help="Dil kodu (ör: en, tr)")
     p_search.add_argument("--limit", type=int, default=8, help="Mağaza başı sonuç sayısı")
+    p_search.add_argument("--official-only", action="store_true", help="Yalnızca resmi Apple iTunes API kullan")
     p_search.add_argument("--json", action="store_true", help="JSON çıktısı ver")
     p_search.set_defaults(func=_cmd_search)
 
@@ -175,6 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_res = sub.add_parser("research", help="Tam araştırma: metadata + tüm görsel/video indirme + raporlar + dashboard")
     p_res.add_argument("--query", default="", help="Mağazalarda aranacak oyun/uygulama türü veya keyword")
     p_res.add_argument("--targets", nargs="*", default=[], help="Doğrudan analiz edilecek mağaza URL'leri veya ID'ler")
+    p_res.add_argument("--my-app", default="", help="Kendi uygulamanın mağaza URL'si veya ID'si (başa baş kıyaslama için)")
     p_res.add_argument("--stores", default="both", help="both | google_play | apple_app_store")
     p_res.add_argument("--limit", type=int, default=5, help="Aramada mağaza başı maksimum uygulama sayısı")
     p_res.add_argument("--country", default="us", help="Ülke kodu (ör: us, tr)")
@@ -184,13 +206,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_res.add_argument("--no-videos", action="store_true", help="Video indirmeyi atla")
     p_res.add_argument("--no-tablet", action="store_true", help="iPad/tablet ekran görüntülerini atla")
     p_res.add_argument("--no-reviews", action="store_true", help="Kullanıcı yorumlarını çekmeyi atla")
-    p_res.add_argument("--review-count", type=int, default=15, help="Uygulama başı yorum sayısı")
+    p_res.add_argument("--review-count", type=int, default=15, help="Uygulama başı anonim yorum sayısı")
+    p_res.add_argument(
+        "--official-only",
+        action="store_true",
+        help="Uyumluluk modu: yalnızca resmi Apple iTunes API + RSS akışını kullan (HTML scraping ve yt-dlp atlanır)",
+    )
     p_res.set_defaults(func=_cmd_research)
 
     # rebuild
     p_reb = sub.add_parser("rebuild", help="Mevcut bir kampanyanın rapor ve dashboard dosyalarını yeniden oluştur")
     p_reb.add_argument("campaign_dir", help="Mevcut araştırma klasör yolu")
     p_reb.set_defaults(func=_cmd_rebuild)
+
+    # purge-media
+    p_purge = sub.add_parser(
+        "purge-media",
+        help="İndirilen 3. parti rakip medyalarını (ikon/ekran görüntüsü/video) sil, kendi raporlarını koru",
+    )
+    p_purge.add_argument("campaign_dir", help="Temizlenecek araştırma klasör yolu")
+    p_purge.add_argument("--dry-run", action="store_true", help="Silmeden önce etkilenecek dosyaları ve boyutu göster")
+    p_purge.add_argument("--json", action="store_true", help="JSON çıktısı ver")
+    p_purge.set_defaults(func=_cmd_purge_media)
 
     # list
     p_list = sub.add_parser("list", help="Kayıtlı araştırma kampanyalarını listele")

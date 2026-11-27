@@ -12,7 +12,14 @@ from bs4 import BeautifulSoup
 
 from .config import REQUEST_TIMEOUT_SEC
 from .models import AppRecord, IAPItem, InAppEvent, ReviewSample
-from .utils import create_http_session, http_get_json, slugify
+from .utils import (
+    anonymize_reviewer_id,
+    create_http_session,
+    http_get_json,
+    is_url_allowed_by_robots,
+    safe_http_get,
+    slugify,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -152,8 +159,11 @@ def _scrape_apple_web_extras(
     }
     for platform in ("iphone", "ipad"):
         url = f"https://apps.apple.com/{country.lower()}/app/id{app_id}?platform={platform}"
+        if not is_url_allowed_by_robots(url):
+            logger.info("Skipping Apple web scrape due to robots.txt: %s", url)
+            break
         try:
-            resp = session.get(url, timeout=REQUEST_TIMEOUT_SEC)
+            resp = safe_http_get(session, url, timeout=REQUEST_TIMEOUT_SEC)
             if resp.status_code != 200:
                 continue
             html = resp.text
@@ -218,7 +228,13 @@ def _scrape_apple_web_extras(
     return extras
 
 
-def _fetch_apple_reviews(session, app_id: str, country: str, limit: int = 15) -> list[ReviewSample]:
+def _fetch_apple_reviews(
+    session,
+    app_id: str,
+    country: str,
+    limit: int = 15,
+    anonymize: bool = True,
+) -> list[ReviewSample]:
     """Fetch recent App Store reviews from Apple's public customer reviews RSS JSON feed."""
     url = f"https://itunes.apple.com/{country.lower()}/rss/customerreviews/id={app_id}/sortBy=mostRecent/json"
     samples: list[ReviewSample] = []
@@ -231,8 +247,10 @@ def _fetch_apple_reviews(session, app_id: str, country: str, limit: int = 15) ->
             if not isinstance(entry, dict) or "im:rating" not in entry:
                 continue
             updated = str((entry.get("updated") or {}).get("label") or "")[:10]
+            raw_author = str(((entry.get("author") or {}).get("name") or {}).get("label") or "")
+            author_val = anonymize_reviewer_id(raw_author, len(samples) + 1) if anonymize else raw_author
             samples.append(ReviewSample(
-                author=str(((entry.get("author") or {}).get("name") or {}).get("label") or ""),
+                author=author_val,
                 rating=int((entry.get("im:rating") or {}).get("label") or 0),
                 title=str((entry.get("title") or {}).get("label") or ""),
                 text=str((entry.get("content") or {}).get("label") or ""),
@@ -253,8 +271,9 @@ def fetch_app_store_app(
     lang: str = "en",
     fetch_reviews: bool = True,
     review_count: int = 15,
+    official_only: bool = False,
 ) -> AppRecord:
-    """Fetch complete Apple App Store listing via iTunes Lookup + Web SSR Scraper + RSS Reviews."""
+    """Fetch Apple App Store listing via iTunes Lookup API, optional Web SSR Scraper, and RSS Reviews."""
     clean_id = re.sub(r"\D+", "", str(app_id))
     if not clean_id:
         raise ValueError(f"Invalid Apple App Store ID: {app_id!r}")
@@ -270,8 +289,11 @@ def fetch_app_store_app(
         raise ValueError(f"Apple App Store app not found for id={clean_id} in country={country}")
     info = results[0]
 
-    extras = _scrape_apple_web_extras(session, clean_id, country)
-    reviews = _fetch_apple_reviews(session, clean_id, country, limit=review_count) if fetch_reviews else []
+    if official_only:
+        extras: dict[str, Any] = {"subtitle": "", "promo_text": "", "videos": [], "iaps": [], "events": []}
+    else:
+        extras = _scrape_apple_web_extras(session, clean_id, country)
+    reviews = _fetch_apple_reviews(session, clean_id, country, limit=review_count, anonymize=True) if fetch_reviews else []
 
     title = str(info.get("trackName") or "").strip()
     folder_name = f"ios_{slugify(title, 32)}_{clean_id}"
